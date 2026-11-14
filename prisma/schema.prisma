@@ -1,0 +1,486 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Auth / users
+// ────────────────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  ADMIN
+  RESEARCHER
+  TEACHER
+  VIEWER
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         UserRole @default(RESEARCHER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  researchProjects ResearchProject[]
+  experiments      Experiment[]
+  auditLogs        AuditLog[]
+  teacherProfile   Teacher?
+
+  @@index([role])
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Research projects / experiments
+// ────────────────────────────────────────────────────────────────────────────
+
+model ResearchProject {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  ownerId     String
+  owner       User     @relation(fields: [ownerId], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  experiments Experiment[]
+}
+
+enum ExperimentStatus {
+  DRAFT
+  QUEUED
+  RUNNING
+  PAUSED
+  COMPLETED
+  FAILED
+}
+
+model Experiment {
+  id          String           @id @default(cuid())
+  projectId   String
+  project     ResearchProject  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+  status      ExperimentStatus @default(DRAFT)
+  config      Json // tutor strategies, student profiles, model configs, question bank version, concurrency, etc.
+  createdById String
+  createdBy   User             @relation(fields: [createdById], references: [id])
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  runs    ExperimentRun[]
+  metrics ExperimentMetrics[]
+
+  @@index([status])
+}
+
+enum RunStatus {
+  PENDING
+  RUNNING_PRETEST
+  RUNNING_CONVERSATION
+  RUNNING_POSTTEST
+  RUNNING_JUDGE
+  COMPLETED
+  FAILED
+  RETRYING
+}
+
+model ExperimentRun {
+  id               String             @id @default(cuid())
+  experimentId     String
+  experiment       Experiment         @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  tutorAgentId     String
+  tutorAgent       TutorAgent         @relation(fields: [tutorAgentId], references: [id])
+  promptVersionId  String
+  promptVersion    TutorPromptVersion @relation(fields: [promptVersionId], references: [id])
+  studentProfileId String
+  studentProfile   StudentProfile     @relation(fields: [studentProfileId], references: [id])
+  modelConfigId    String
+  modelConfig      ModelConfiguration @relation(fields: [modelConfigId], references: [id])
+
+  status              RunStatus @default(PENDING)
+  questionBankVersion String
+  temperature         Float
+  seed                Int?
+  attemptCount        Int       @default(0)
+  errorMessage        String?
+  totalTokensUsed     Int       @default(0)
+  costUsd             Float     @default(0)
+
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  assessmentAttempts AssessmentAttempt[]
+  conversation       Conversation?
+  metrics            ExperimentMetrics?
+  logs               ExperimentRunLog[]
+
+  @@index([experimentId, status])
+}
+
+model ExperimentRunLog {
+  id        String        @id @default(cuid())
+  runId     String
+  run       ExperimentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  level     String // info | warn | error
+  message   String
+  metadata  Json?
+  createdAt DateTime      @default(now())
+
+  @@index([runId])
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Tutor agents (Socratic / Direct / Hybrid, versioned prompts)
+// ────────────────────────────────────────────────────────────────────────────
+
+model TutorAgent {
+  id          String   @id @default(cuid())
+  key         String   @unique // "socratic" | "direct" | "hybrid"
+  name        String
+  description String
+  policy      Json // structured teaching-policy config consumed by the agent's state machine
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  promptVersions TutorPromptVersion[]
+  runs           ExperimentRun[]
+}
+
+model TutorPromptVersion {
+  id           String     @id @default(cuid())
+  tutorAgentId String
+  tutorAgent   TutorAgent @relation(fields: [tutorAgentId], references: [id], onDelete: Cascade)
+  version      Int
+  systemPrompt String
+  isActive     Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+
+  runs ExperimentRun[]
+
+  @@unique([tutorAgentId, version])
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Simulated student agents (Beginner / Intermediate / Misconception-holder)
+// ────────────────────────────────────────────────────────────────────────────
+
+model StudentAgent {
+  id          String   @id @default(cuid())
+  key         String   @unique // "beginner" | "intermediate" | "misconception"
+  name        String
+  description String
+  createdAt   DateTime @default(now())
+
+  profiles StudentProfile[]
+}
+
+model StudentProfile {
+  id                   String       @id @default(cuid())
+  studentAgentId       String
+  studentAgent         StudentAgent @relation(fields: [studentAgentId], references: [id], onDelete: Cascade)
+  name                 String
+  systemPrompt         String
+  knowledgeProfile     Json
+  misconceptionProfile Json?
+  responseStrategy     Json
+  difficultyLevel      Int          @default(1)
+  createdAt            DateTime     @default(now())
+
+  runs ExperimentRun[]
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Learning content (shared recursion knowledge base)
+// ────────────────────────────────────────────────────────────────────────────
+
+model LearningModule {
+  id                String   @id @default(cuid())
+  order             Int      @unique
+  slug              String   @unique
+  title             String
+  summary           String
+  content           String // markdown
+  pythonCode        String?
+  executionTrace    String?
+  commonMistakes    Json // string[]
+  practiceExercises Json // {prompt, solutionHint}[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Assessment (20-question recursion bank, pre/post test)
+// ────────────────────────────────────────────────────────────────────────────
+
+model AssessmentQuestion {
+  id              String   @id @default(cuid())
+  text            String
+  category        String
+  difficulty      String // easy | medium | hard
+  learningOutcome String
+  misconception   String?
+  explanation     String
+  version         Int      @default(1)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  options   AssessmentOption[]
+  responses AssessmentResponse[]
+}
+
+model AssessmentOption {
+  id         String             @id @default(cuid())
+  questionId String
+  question   AssessmentQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  text       String
+  isCorrect  Boolean            @default(false)
+  order      Int
+
+  responses AssessmentResponse[]
+}
+
+enum AssessmentPhase {
+  PRE
+  POST
+}
+
+model AssessmentAttempt {
+  id              String          @id @default(cuid())
+  experimentRunId String
+  experimentRun   ExperimentRun   @relation(fields: [experimentRunId], references: [id], onDelete: Cascade)
+  phase           AssessmentPhase
+  score           Int             @default(0)
+  totalQuestions  Int             @default(0)
+  timeSpentSec    Int             @default(0)
+  startedAt       DateTime        @default(now())
+  completedAt     DateTime?
+
+  responses AssessmentResponse[]
+
+  @@index([experimentRunId, phase])
+}
+
+model AssessmentResponse {
+  id               String             @id @default(cuid())
+  attemptId        String
+  attempt          AssessmentAttempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  questionId       String
+  question         AssessmentQuestion @relation(fields: [questionId], references: [id])
+  selectedOptionId String?
+  selectedOption   AssessmentOption?  @relation(fields: [selectedOptionId], references: [id])
+  isCorrect        Boolean
+  timeSpentSec     Int
+  createdAt        DateTime           @default(now())
+
+  @@index([attemptId])
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Conversations
+// ────────────────────────────────────────────────────────────────────────────
+
+enum ConversationStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+model Conversation {
+  id              String             @id @default(cuid())
+  experimentRunId String             @unique
+  experimentRun   ExperimentRun      @relation(fields: [experimentRunId], references: [id], onDelete: Cascade)
+  status          ConversationStatus @default(IN_PROGRESS)
+  turnCount       Int                @default(0)
+  startedAt       DateTime           @default(now())
+  endedAt         DateTime?
+
+  messages           ConversationMessage[]
+  judgeEvaluation    JudgeEvaluation?
+  teacherEvaluations TeacherEvaluation[]
+}
+
+enum MessageRole {
+  TUTOR
+  STUDENT
+  SYSTEM
+}
+
+model ConversationMessage {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           MessageRole
+  content        String
+  turnIndex      Int
+  metadata       Json? // e.g. { hintLevel, failedAttemptsOnStep, strategySwitch }
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, turnIndex])
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// LLM-as-a-Judge
+// ────────────────────────────────────────────────────────────────────────────
+
+enum JudgeCriterion {
+  CORRECTNESS
+  CLARITY
+  HINT_QUALITY
+  PROMOTION_OF_THINKING
+  ANSWER_LEAKAGE
+}
+
+model JudgeEvaluation {
+  id                     String             @id @default(cuid())
+  conversationId         String             @unique
+  conversation           Conversation       @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  judgeModelConfigId     String
+  judgeModelConfig       ModelConfiguration @relation(fields: [judgeModelConfigId], references: [id])
+  overallScore           Float
+  rawOutput              Json
+  isValid                Boolean            @default(true)
+  parseErrorMessage      String?
+  answerLeakageInstances Json // string[]
+  teachingMistakes       Json // string[]
+  improvementSuggestions Json // string[]
+  createdAt              DateTime           @default(now())
+
+  criterionScores JudgeCriterionScore[]
+}
+
+model JudgeCriterionScore {
+  id                String          @id @default(cuid())
+  judgeEvaluationId String
+  judgeEvaluation   JudgeEvaluation @relation(fields: [judgeEvaluationId], references: [id], onDelete: Cascade)
+  criterion         JudgeCriterion
+  score             Int // 1-5
+  explanation       String
+  evidence          Json // conversation-turn references
+
+  @@unique([judgeEvaluationId, criterion])
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Teacher validation
+// ────────────────────────────────────────────────────────────────────────────
+
+model Teacher {
+  id        String   @id @default(cuid())
+  userId    String?  @unique
+  user      User?    @relation(fields: [userId], references: [id])
+  name      String
+  email     String   @unique
+  createdAt DateTime @default(now())
+
+  evaluations TeacherEvaluation[]
+}
+
+model TeacherEvaluation {
+  id             String       @id @default(cuid())
+  teacherId      String
+  teacher        Teacher      @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  blindCode      String // anonymized reference shown to the teacher instead of tutor/model identity
+  overallScore   Float
+  comments       String?
+  createdAt      DateTime     @default(now())
+  completedAt    DateTime?
+
+  criterionScores TeacherCriterionScore[]
+
+  @@unique([teacherId, conversationId])
+}
+
+model TeacherCriterionScore {
+  id                  String            @id @default(cuid())
+  teacherEvaluationId String
+  teacherEvaluation   TeacherEvaluation @relation(fields: [teacherEvaluationId], references: [id], onDelete: Cascade)
+  criterion           JudgeCriterion
+  score               Int
+
+  @@unique([teacherEvaluationId, criterion])
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// LLM provider configuration
+// ────────────────────────────────────────────────────────────────────────────
+
+enum ModelProvider {
+  OPENAI
+  GEMINI
+  GROQ
+  MOCK
+}
+
+model ModelConfiguration {
+  id                 String        @id @default(cuid())
+  provider           ModelProvider
+  modelName          String
+  displayName        String
+  temperature        Float         @default(0.7)
+  maxTokens          Int           @default(1024)
+  isActive           Boolean       @default(true)
+  costPerInputToken  Float         @default(0)
+  costPerOutputToken Float         @default(0)
+  createdAt          DateTime      @default(now())
+
+  runsAsTutor      ExperimentRun[]
+  judgeEvaluations JudgeEvaluation[]
+
+  @@unique([provider, modelName])
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Metrics / analytics
+// ────────────────────────────────────────────────────────────────────────────
+
+model ExperimentMetrics {
+  id              String        @id @default(cuid())
+  experimentId    String
+  experiment      Experiment    @relation(fields: [experimentId], references: [id], onDelete: Cascade)
+  experimentRunId String        @unique
+  experimentRun   ExperimentRun @relation(fields: [experimentRunId], references: [id], onDelete: Cascade)
+
+  preTestScore            Float
+  postTestScore           Float
+  absoluteImprovement     Float
+  percentPointImprovement Float
+  normalizedGain          Float?
+  conversationLength      Int
+  hintCount               Int
+  directAnswerCount       Int
+  answerLeakageRate       Float
+  teachingQualityScore    Float
+  engagementScore         Float?
+  createdAt               DateTime @default(now())
+
+  @@index([experimentId])
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Audit log
+// ────────────────────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([userId])
+}
