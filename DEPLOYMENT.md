@@ -11,6 +11,14 @@ npm run db:seed                   # tsx prisma/seed.ts — tutor agents, student
 npm run dev                       # next dev — picks the next free port automatically if 3000 is taken
 ```
 
+The seed is safe to re-run: it upserts, keeps the default simulated-student profiles in sync with
+`src/server/services/students/prompts.ts`, and rebalances concept-test answer positions on databases seeded before
+that fix (bumping those questions' version — see EXPERIMENT_METHODOLOGY.md). On an existing database, run
+`npm run db:migrate` and then `npm run db:seed` after pulling these changes.
+
+After seeding, everyone who registers is a **student**. Sign in as the seeded admin and promote researchers or teacher
+reviewers in **Settings → Users & roles**.
+
 Other useful local commands:
 
 ```bash
@@ -27,12 +35,19 @@ DATABASE_URL            postgresql://tutor:tutor@localhost:55432/tutor_research?
                           adjust if 5432 is free on your machine, or if 55432 collides with something else)
 AUTH_SECRET              long random string — signs the session JWT; required (createSessionToken throws without it)
 AUTH_URL                 http://localhost:3000 (informational; not read by current code, reserved for future use)
-OPENAI_API_KEY           optional — unset means every OPENAI ModelConfiguration falls back to the MOCK provider
+OPENAI_API_KEY           optional — unset means every OPENAI ModelConfiguration falls back to the MOCK provider;
+                          when set, also enables server-side voice for the student app's Listen buttons
 GOOGLE_GEMINI_API_KEY    optional — same fallback behavior for GEMINI
 GROQ_API_KEY             optional — same fallback behavior for GROQ
-LLM_FORCE_MOCK           "true" forces every LLM call through MockProvider regardless of keys present (used for deterministic tests)
+OPENAI_TTS_MODEL         optional, default gpt-4o-mini-tts — server-side text-to-speech model (only used with OPENAI_API_KEY)
+OPENAI_TTS_VOICE         optional, default coral — server-side voice
+LLM_FORCE_MOCK           "true" forces every LLM call through MockProvider regardless of keys present (used for
+                          deterministic tests); it also turns server voice off
 NODE_ENV                 development | production
 ```
+
+Without `OPENAI_API_KEY`, students still get voice-out: the browser's built-in speech synthesis reads summaries
+aloud, and summaries come from a deterministic extractive fallback instead of a model.
 
 The seeded admin account is `admin@tutor-research.local` / `ChangeMe123!` (see `prisma/seed.ts`) — rotate this
 password immediately in any shared environment; there is currently no forced-password-change flow.
@@ -51,11 +66,14 @@ docker compose up -d db --build   # or: docker compose up --build   (brings up d
 - **`app`** — built from the repo's `Dockerfile`, connects to `db` over the Docker network
   (`postgresql://tutor:tutor@db:5432/...` — note: **not** `localhost:55432`, that mapping is host-only), reads
   `AUTH_SECRET`/`OPENAI_API_KEY`/`GOOGLE_GEMINI_API_KEY`/`GROQ_API_KEY`/`LLM_FORCE_MOCK` from the host environment
-  (export them, or add a top-level `env_file:` if preferred), published on host port `3000`.
+  (export them, or add a top-level `env_file:` if preferred), published on host port `${APP_PORT:-3000}`.
+  `OPENAI_TTS_MODEL`/`OPENAI_TTS_VOICE` are **not** passed through by the current compose file, so in Docker the
+  server voice uses the code defaults (`gpt-4o-mini-tts`, `coral`) — add them to the `app` service's `environment:` to
+  change them.
 
-> If port `3000` or `55432` is already in use on the deploy host (as happened in this project's own dev
-> environment — see IMPLEMENTATION_PLAN.md), edit the `ports:` mappings in `docker-compose.yml` before bringing the
-> stack up; nothing else needs to change since the `app`→`db` connection uses the Docker network, not the host port.
+> If port `3000` is taken on the deploy host, set `APP_PORT` (e.g. `APP_PORT=33001 docker compose up -d`). If `55432`
+> is taken, edit the `db` service's `ports:` mapping; nothing else changes since the `app`→`db` connection uses the
+> Docker network, not the host port.
 
 ### Dockerfile (multi-stage)
 
@@ -85,5 +103,21 @@ generated client, and reaches `db` by service name on the Docker network).
 ## Environment-based configuration
 
 All configuration is environment-variable-driven (`.env` locally, container env in Docker/CI) — no secrets are
-hardcoded, and `.env*` is git-ignored (`.gitignore`). Provider API keys are read only in
-`src/lib/ai/client.ts`'s `buildProvider()`, server-side, and are never sent to the client.
+hardcoded, and `.env*` is git-ignored except `.env.example`. Provider API keys are only ever read server-side —
+`src/lib/ai/client.ts` (`buildProvider`), `src/lib/ai/tts.ts` (server voice), `src/server/services/models/default-model.ts`
+(which provider the student chat uses), the orchestrator's mock-fallback warning, and the admin Settings page, which
+shows only *whether* each key is configured — and are never sent to the browser.
+
+## Troubleshooting
+
+**Every page keeps reloading in `npm run dev`.** Don't set `devIndicators: false` in `next.config.ts`. In Next.js
+16.4.6 it makes the dev server send a "reload page" message after every rebuild, so each page reloads continuously
+(~40 times a second) — forms can't be filled and Playwright tests fail with redirects back to `/register`. It was added
+here once to hide the dev badge and has been removed.
+
+**The small round "N" badge in the corner.** That's the Next.js development-tools indicator. It only appears under
+`npm run dev`, never in a production build or the Docker image. To hide it during development, click it and use
+**Preferences** in its menu — not the `devIndicators` setting above.
+
+**Sign-up says "Too many requests".** Registration is limited to 5 per minute per IP (login: 10/minute; tutor chat
+messages: 20/minute per user). The limiter is in memory, so it resets after a minute or when the server restarts.

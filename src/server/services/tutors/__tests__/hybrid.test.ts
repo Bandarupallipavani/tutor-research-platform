@@ -66,6 +66,16 @@ describe("hybridPolicy state machine", () => {
     expect(result.metadata).toMatchObject({ stepIndex: 0, failedAttemptsOnStep: 0, awaitingUnderstandingCheck: false, lastAction: "initial" });
   });
 
+  it("does not grade a student's opening question as a failed attempt when the student speaks first", async () => {
+    mockGeneration("Good question — what do you think happens first?");
+    const result = await hybridPolicy.generateTurn(baseCtx({ history: [{ role: "user", content: "What is recursion?" }] }));
+
+    expect(callLLMMock).toHaveBeenCalledTimes(1); // no classification of the opening question
+    expect(result.metadata).toMatchObject({ failedAttemptsOnStep: 0, lastAction: "initial" });
+    const generationMessages = callLLMMock.mock.calls[0][1].messages as { role: string; content: string }[];
+    expect(generationMessages.at(-1)?.content).toContain("first reply");
+  });
+
   it("stays in Socratic mode with an incremented failedAttemptsOnStep after one unresolved attempt", async () => {
     mockClassification(false); // not resolved
     mockGeneration("Try again, here's a hint.");

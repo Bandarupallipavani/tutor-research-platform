@@ -1,3 +1,11 @@
+import { AuthError } from "@/lib/auth/guard";
+
+export function enforceRateLimit(key: string, limit: number, windowMs: number): void {
+  if (!checkRateLimit(key, limit, windowMs).allowed) {
+    throw new AuthError("Too many requests — please slow down a little and try again.", 429);
+  }
+}
+
 /**
  * In-memory fixed-window rate limiter. Sufficient for a single Node
  * instance; a multi-instance deployment should swap this for a shared store

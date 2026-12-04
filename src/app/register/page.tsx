@@ -33,7 +33,7 @@ export default function RegisterPage() {
       setError(body.error ?? "Registration failed");
       return;
     }
-    router.push("/dashboard");
+    router.push("/learn");
     router.refresh();
   }
 
@@ -42,7 +42,7 @@ export default function RegisterPage() {
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>Create an account</CardTitle>
-          <CardDescription>Register as a researcher on the platform.</CardDescription>
+          <CardDescription>Create your free student account and start learning with an AI tutor.</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">

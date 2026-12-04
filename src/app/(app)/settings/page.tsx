@@ -1,9 +1,10 @@
 import { prisma } from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess } from "@/lib/auth/guard";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ModelConfigToggle } from "@/components/settings/model-config-toggle";
+import { UserRoleSelect } from "@/components/settings/user-role-select";
 
 const PROVIDER_ENV: { provider: string; envVar: string; configured: boolean }[] = [
   { provider: "OpenAI", envVar: "OPENAI_API_KEY", configured: Boolean(process.env.OPENAI_API_KEY) },
@@ -12,9 +13,12 @@ const PROVIDER_ENV: { provider: string; envVar: string; configured: boolean }[] 
 ];
 
 export default async function SettingsPage() {
-  const session = await requireSession();
+  const session = await requireResearchAccess();
   const modelConfigs = await prisma.modelConfiguration.findMany({ orderBy: [{ provider: "asc" }, { modelName: "asc" }] });
   const canEditModels = session.role === "ADMIN";
+  const users = canEditModels
+    ? await prisma.user.findMany({ orderBy: { createdAt: "desc" }, select: { id: true, name: true, email: true, role: true, createdAt: true } })
+    : [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -109,6 +113,42 @@ export default async function SettingsPage() {
           </Table>
         </CardContent>
       </Card>
+
+      {canEditModels && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Users &amp; roles</CardTitle>
+            <CardDescription>
+              Everyone who registers starts as a STUDENT and only sees the student app. Promote researchers and teacher reviewers here — changes apply
+              on their next page load, no re-login needed.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Email</TableHead>
+                  <TableHead>Joined</TableHead>
+                  <TableHead>Role</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {users.map((u) => (
+                  <TableRow key={u.id}>
+                    <TableCell className="font-medium">{u.name}</TableCell>
+                    <TableCell className="text-muted-foreground">{u.email}</TableCell>
+                    <TableCell className="text-muted-foreground">{u.createdAt.toLocaleDateString()}</TableCell>
+                    <TableCell>
+                      <UserRoleSelect userId={u.id} name={u.name} role={u.role} disabled={u.id === session.userId} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

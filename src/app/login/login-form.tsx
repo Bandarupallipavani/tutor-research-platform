@@ -34,7 +34,9 @@ export function LoginForm() {
       setError(body.error ?? "Login failed");
       return;
     }
-    router.push(params.get("next") ?? "/dashboard");
+    const { user } = await res.json();
+    const home = user?.role === "STUDENT" ? "/learn" : "/dashboard";
+    router.push(params.get("next") ?? home);
     router.refresh();
   }
 

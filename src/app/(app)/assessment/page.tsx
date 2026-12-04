@@ -1,10 +1,10 @@
 import { prisma } from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess } from "@/lib/auth/guard";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { AssessmentTable } from "@/components/assessment/assessment-table";
 
 export default async function AssessmentPage() {
-  const session = await requireSession();
+  const session = await requireResearchAccess();
   const questions = await prisma.assessmentQuestion.findMany({
     where: { isActive: true },
     include: { options: true },

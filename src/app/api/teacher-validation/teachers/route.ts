@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { requireRole, requireSession } from "@/lib/auth/guard";
+import { requireRole, requireResearchAccess } from "@/lib/auth/guard";
 import { apiError } from "@/lib/api/handler";
 import { createTeacherSchema } from "@/lib/validation/teacher";
 import { logAudit } from "@/server/services/audit";
 
 export async function GET() {
   try {
-    await requireSession();
+    await requireResearchAccess();
     const teachers = await prisma.teacher.findMany({
       include: { _count: { select: { evaluations: true } } },
       orderBy: { createdAt: "asc" },

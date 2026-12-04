@@ -52,6 +52,48 @@ researcher-facing content pages (`/learning-content`, `/assessment`, `/simulated
 which were delegated to three parallel background forks with explicit scope boundaries and then integrated and
 re-typechecked/re-built here.
 
+## 2026-11-20: guide feedback + proposal alignment
+
+The project guide approved the proposal and asked for a useful, ChatGPT-like app whose **end users are students**:
+usable by any student, building confidence and enthusiasm so students make it a habit, voicing out a **summary** of
+answers instead of only text (so disabled students can learn by listening), and showing charts of correct answers as
+encouragement. The proposal text itself also describes a per-question protocol not yet implemented.
+
+**Added**
+- `STUDENT` role, now the default for every registration; students only see `/learn` and get `403` from research
+  APIs. Read-only research routes require `requireResearchAccess` (any non-student role); create/run routes require
+  `requireResearcher` (ADMIN/RESEARCHER) — which also fixed Viewers previously being able to create and run
+  experiments, contrary to the documented roles. Roles are re-read from the database on every check, and admins manage
+  them in Settings → Users & roles (can't change their own).
+- Student app (`src/app/(student)/learn`): Home, saved ChatGPT-style Chat with a teaching-style picker, Topics with
+  listen buttons and topic-grounded chats, practice Quiz with instant feedback, Progress charts and 10 achievements,
+  and voice/accessibility Settings. New tables: `StudentChat`, `StudentChatMessage`, `StudentQuizAttempt`,
+  `StudentQuizAnswer`, `StudentPreference`.
+- Voice: spoken summaries (LLM with deterministic extractive fallback, cached per message), browser speech synthesis
+  or OpenAI TTS when a key is configured, browser voice input, text-size scaling, screen-reader live regions and data
+  tables behind charts. Student charts don't animate.
+- Research: `per_question` protocol (default), `repetitions` and `questionLimit` → the proposal's 1,620-conversation
+  design; once-only expansion; live status counts with a 300-row run table; the Hybrid-vs-Direct headline analysis;
+  beginner "gives up easily" and the "base case runs first" misconception; seed keeps default student profiles in sync.
+
+**Bugs found and fixed**
+- *Every concept-test question had its correct answer at position A.* Rebalanced to 5 per position; bank version 2.
+- *Hybrid graded a student's opening question as a failed attempt* when the student spoke first. Opening turn is now
+  "no tutor turn yet"; unit-tested.
+- *Spoken summaries dropped sentences ending in a closing quote* (e.g. `?"`). Split-based sentence splitter; regression test.
+- *New chats showed the title "New chat"* until reload — the create response returned the chat before the title was set.
+- *`devIndicators: false` (added earlier to hide the dev badge) caused a continuous page-reload loop* in Next.js 16.4.6
+  dev mode; removed. The badge only exists in dev and can be hidden from its own Preferences menu.
+- *Expanding an experiment twice duplicated every run*; expansion now returns `409` once runs exist.
+- A stale code comment claimed the conversation loop stopped on an "end-of-conversation signal" that was never
+  implemented; corrected to "exactly `maxTurnPairs` exchanges".
+- Migration note: adding `STUDENT` and making it the default in one migration failed (PostgreSQL can't use a new enum
+  value in the same transaction); split into two migrations.
+
+**Verified:** 11 Vitest files / 93 tests and the Playwright student-journey test pass; the production build compiles
+47 routes; screenshots of every student page at desktop and phone width were inspected; the voice path was checked by
+recording what each Listen button hands the browser's speech engine.
+
 ## Honesty constraints carried through every phase
 
 - Mock provider output is never written into analytics/report tables as if it were a real result. `ExperimentRun.modelConfigId` records what a researcher *selected*, but a silent fallback to MOCK (missing API key) happens below that — so `executeExperimentRun` additionally writes an explicit `warn`-level `ExperimentRunLog` row whenever this happens, shown as a "⚠ mock fallback" indicator on the experiment detail page. Treat any run carrying that warning as non-research mock output regardless of its recorded `ModelConfiguration`.

@@ -5,6 +5,7 @@ import { SOCRATIC_POLICY_PROMPT, DIRECT_POLICY_PROMPT, HYBRID_POLICY_PROMPT } fr
 import { BEGINNER_STUDENT_PROMPT, INTERMEDIATE_STUDENT_PROMPT, MISCONCEPTION_STUDENT_PROMPT } from "../src/server/services/students/prompts";
 import { learningModules } from "./seed-data/learning-modules";
 import { assessmentQuestions } from "./seed-data/assessment-questions";
+import { balancedOptionOrder } from "../src/lib/assessment/balance";
 
 const prisma = new PrismaClient();
 
@@ -82,6 +83,7 @@ async function seedStudentAgents() {
       knowledgeProfile: { masteryLevel: "medium" },
       misconceptionProfile: {
         beliefs: [
+          "the base case runs first, before any of the recursive calls happen",
           "recursion is always slower than iteration no matter what",
           "a recursive function without an explicit return in the recursive case still works fine",
           "the call stack doesn't actually consume memory",
@@ -98,18 +100,21 @@ async function seedStudentAgents() {
       create: { key: def.key, name: def.name, description: def.description },
     });
 
+    const profileData = {
+      systemPrompt: def.systemPrompt,
+      knowledgeProfile: def.knowledgeProfile,
+      misconceptionProfile: def.misconceptionProfile ?? undefined,
+      responseStrategy: { style: def.key },
+      difficultyLevel: def.difficultyLevel,
+    };
     const existingProfile = await prisma.studentProfile.findFirst({ where: { studentAgentId: studentAgent.id } });
-    if (!existingProfile) {
+    if (existingProfile) {
+      // Keeps the default profile in sync with the prompt text in version control. Runs record their
+      // studentProfileId, so re-seeding mid-study changes what later runs see — re-seed only between studies.
+      await prisma.studentProfile.update({ where: { id: existingProfile.id }, data: profileData });
+    } else {
       await prisma.studentProfile.create({
-        data: {
-          studentAgentId: studentAgent.id,
-          name: `${def.name} — default profile`,
-          systemPrompt: def.systemPrompt,
-          knowledgeProfile: def.knowledgeProfile,
-          misconceptionProfile: def.misconceptionProfile ?? undefined,
-          responseStrategy: { style: def.key },
-          difficultyLevel: def.difficultyLevel,
-        },
+        data: { studentAgentId: studentAgent.id, name: `${def.name} — default profile`, ...profileData },
       });
     }
   }
@@ -145,7 +150,7 @@ async function seedLearningModules() {
 async function seedAssessmentQuestions() {
   const count = await prisma.assessmentQuestion.count();
   if (count > 0) return;
-  for (const q of assessmentQuestions) {
+  for (const [index, q] of assessmentQuestions.entries()) {
     await prisma.assessmentQuestion.create({
       data: {
         text: q.text,
@@ -154,10 +159,33 @@ async function seedAssessmentQuestions() {
         learningOutcome: q.learningOutcome,
         misconception: q.misconception,
         explanation: q.explanation,
-        options: { create: q.options },
+        options: { create: balancedOptionOrder([...q.options], index).map((o, order) => ({ ...o, order })) },
       },
     });
   }
+}
+
+/**
+ * Databases seeded before position balancing had every correct answer at A. Re-orders those questions' options
+ * and bumps their version, so runs record that the instrument changed. Safe for existing answers, which reference
+ * options by id rather than position. A no-op once positions are balanced.
+ */
+async function balanceCorrectAnswerPositions() {
+  const questions = await prisma.assessmentQuestion.findMany({
+    orderBy: { createdAt: "asc" },
+    include: { options: { orderBy: { order: "asc" } } },
+  });
+  let changed = 0;
+  for (const [index, q] of questions.entries()) {
+    const target = balancedOptionOrder(q.options, index);
+    if (target.every((o, i) => o.id === q.options[i].id)) continue;
+    await prisma.$transaction([
+      ...target.map((o, order) => prisma.assessmentOption.update({ where: { id: o.id }, data: { order } })),
+      prisma.assessmentQuestion.update({ where: { id: q.id }, data: { version: { increment: 1 } } }),
+    ]);
+    changed += 1;
+  }
+  if (changed) console.log(`  Rebalanced correct-answer positions on ${changed} question(s).`);
 }
 
 async function main() {
@@ -173,6 +201,7 @@ async function main() {
   await seedLearningModules();
   console.log("Seeding assessment questions...");
   await seedAssessmentQuestions();
+  await balanceCorrectAnswerPositions();
   console.log("Seed complete.");
 }
 

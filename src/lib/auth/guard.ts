@@ -1,5 +1,6 @@
 import "server-only";
 import type { UserRole } from "@prisma/client";
+import { prisma } from "@/lib/db/prisma";
 import { getSession, SessionPayload } from "./session";
 
 export class AuthError extends Error {
@@ -9,10 +10,26 @@ export class AuthError extends Error {
   }
 }
 
-export async function requireSession(): Promise<SessionPayload> {
+/**
+ * The session cookie proves identity; the role is re-read from the database on
+ * every check so an admin changing someone's role takes effect immediately
+ * instead of when their 7-day token expires.
+ */
+export async function getCurrentUser(): Promise<SessionPayload | null> {
   const session = await getSession();
-  if (!session) throw new AuthError("Not authenticated", 401);
-  return session;
+  if (!session) return null;
+  const user = await prisma.user.findUnique({
+    where: { id: session.userId },
+    select: { id: true, email: true, name: true, role: true },
+  });
+  if (!user) return null;
+  return { userId: user.id, email: user.email, name: user.name, role: user.role };
+}
+
+export async function requireSession(): Promise<SessionPayload> {
+  const user = await getCurrentUser();
+  if (!user) throw new AuthError("Not authenticated", 401);
+  return user;
 }
 
 export async function requireRole(...roles: UserRole[]): Promise<SessionPayload> {
@@ -21,4 +38,18 @@ export async function requireRole(...roles: UserRole[]): Promise<SessionPayload>
     throw new AuthError("Insufficient permissions", 403);
   }
   return session;
+}
+
+/** Read access to the research workspace: every role except STUDENT. */
+export function requireResearchAccess(): Promise<SessionPayload> {
+  return requireRole("ADMIN", "RESEARCHER", "TEACHER", "VIEWER");
+}
+
+/** Creating or running research (projects, experiments, assignments). */
+export function requireResearcher(): Promise<SessionPayload> {
+  return requireRole("ADMIN", "RESEARCHER");
+}
+
+export function isStudent(role: UserRole): boolean {
+  return role === "STUDENT";
 }

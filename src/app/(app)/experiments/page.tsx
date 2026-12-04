@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess } from "@/lib/auth/guard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +16,7 @@ const STATUS_VARIANT: Record<string, "default" | "secondary" | "success" | "dest
 };
 
 export default async function ExperimentsPage() {
-  await requireSession();
+  await requireResearchAccess();
   const experiments = await prisma.experiment.findMany({
     orderBy: { createdAt: "desc" },
     include: { project: { select: { name: true } }, _count: { select: { runs: true } } },

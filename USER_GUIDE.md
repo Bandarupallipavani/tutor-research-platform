@@ -1,66 +1,211 @@
-# User Guide — Tutor Research Platform
+# User Guide — Recursion Tutor
 
-This guide walks through using the application itself (not the codebase). For setup/deployment commands, see
+An AI tutor that helps students understand recursion — and a research platform that compares how different AI
+teaching styles affect learning. This guide covers how to use the app. For installation and deployment, see
 `README.md` and `DEPLOYMENT.md`.
 
-## 1. Signing in
+## 1. Who's who
 
-Go to `/login`. Use the seeded admin account (`admin@tutor-research.local` / `ChangeMe123!` — change this password
-before any real/shared use) or register a new account at `/register`, which creates a `RESEARCHER`-role account.
+### People (account roles)
 
-Roles: `ADMIN` (full access, including Settings), `RESEARCHER` (everything except admin-only settings),
-`TEACHER`/`VIEWER` (read access; a `TEACHER` role is separate from having a `Teacher` reviewer profile — see §6).
+| Role | Who they are | What they can do |
+|---|---|---|
+| **Student** | Anyone who signs up. Students are the main users of the app. | Use the student app at `/learn`: chat with the tutor, listen to answers, read or listen to lessons, take practice quizzes, track progress. Students can't see any research data. |
+| **Researcher** | A student account promoted by an admin. | Everything in the research workspace: create and run experiments, view results and analytics, assign teacher reviews, export reports, edit question explanations. Researchers can also open the student app. |
+| **Teacher** | A promoted account, usually a faculty member helping validate the AI judge. | Read the research workspace. If linked as a teacher reviewer, score conversations blindly at `/teacher-validation/review`. |
+| **Viewer** | A promoted read-only account. | View dashboards, analytics and reports; can't create or run experiments. |
+| **Admin** | Platform administrator. | Everything above, plus **Settings**: see which AI providers are configured, turn models on or off, and change anyone's role (except their own). |
 
-## 2. Try a tutor (no setup required)
+### The three AI tutors (teaching styles)
 
-The fastest way to see the system work: **Try a Tutor** in the sidebar (`/tutors`). Pick Socratic, Direct-Answer, or
-Hybrid Adaptive and chat with it directly about recursion. This is a live sandbox — it's not saved as research data,
-so it's the right place to just explore how each teaching policy behaves (watch the Hybrid tutor switch to a direct
-explanation after you get something wrong twice in a row, then check your understanding before moving on).
+All three know the same material and use the same AI model in a comparison; only *how they teach* differs. Students
+see the friendly name; researchers see the strategy name.
 
-## 3. Running a research experiment
+| Student sees | Strategy | How it teaches |
+|---|---|---|
+| **Adapt to me** (recommended) | Hybrid Adaptive | Starts by asking guiding questions. If you get stuck on the same step twice, it explains that step directly, checks you understood, then goes back to asking questions. |
+| **Guide me** | Socratic | Never just hands you the answer. Helps you discover it with questions and hints that get more specific when you're stuck. |
+| **Explain it** | Direct-Answer | Gives clear, complete explanations straight away, with worked Python examples and step-by-step traces. |
 
-This is the core workflow (spec Module G): comparing how tutor strategies perform across simulated students.
+### The three simulated students (research only)
 
-1. **Experiments → New experiment.**
-2. Fill in a name, pick or create a research project, and choose:
-   - **Tutor strategies** — select any of the three; each selected one runs against every selected student profile and model.
-   - **Simulated student profiles** — Beginner, Intermediate, Misconception-holder.
-   - **Models** — the seeded `MOCK` model needs no API key and is the safe default for trying this out; OpenAI/Gemini/Groq need real keys in `.env` (see §8) or they'll silently run on MOCK anyway (with a warning — see below).
-   - **Judge model** — which model grades the conversations afterward.
-   - **Max conversation turn-pairs** and **temperature**.
-3. Click **Create experiment**, then on the experiment page click **Expand into runs** (this creates one run per tutor × student × model combination), then **Run experiment**.
-4. The page polls automatically while runs are in progress. Each run goes through: pre-test → tutoring conversation → post-test → judge evaluation → metrics. A failed run can be retried individually.
-5. If a run shows **⚠ mock fallback** next to its model name, that model's API key wasn't configured in `.env` — the run executed on the mock provider instead, and its results are **not** real research data. (See §8.)
+AI "students" that talk to the tutors automatically during experiments, so teaching styles can be compared without
+real students. They are never mixed up with real student accounts.
 
-## 4. Reading the results
+| Simulated student | Behaviour |
+|---|---|
+| **Beginner** | Knows little, confuses the base case with the recursive case, loses track in long traces, and gives up easily ("can you just tell me the answer?"). |
+| **Intermediate** | Mostly right, can trace simple recursion, makes small mistakes on harder topics like the call stack. |
+| **Misconception-holder** | Firmly believes something wrong — for example that "the base case runs first" — and argues until given a convincing explanation. |
 
-- **Dashboard** — totals, average scores, a tutor-comparison chart, and recent experiments at a glance.
-- **Analytics** (`/analytics`) — deeper comparisons by tutor, student profile, and model: a radar chart, mean±SD distribution charts, and pairwise statistical tests (Welch's t-test, Cohen's d). These are labeled **exploratory** — treat them as suggestive, not conclusive, especially with few runs.
-- **Conversation Explorer** (`/conversations`) — every transcript generated, with its judge score; click one to see the full conversation and per-criterion scores.
-- **LLM Judge** (`/judge`) — the scoring rubric itself (what each 1–5 level means per criterion) and recent evaluations.
+### Who checks the teaching
 
-## 5. Learning content & assessment bank
+- **The LLM judge** — an independent AI grader that scores every research conversation from 1 to 5 on correctness,
+  clarity, hint quality, encouraging the student to think, and giving answers away. It only sees the transcript, so a
+  tutor can't influence its own grade.
+- **Teacher reviewers** — real teachers who score a sample of the same conversations without being told which tutor
+  wrote them. Comparing their scores with the judge's shows whether the automatic scores can be trusted.
 
-- **Learning Modules** (`/learning-content`) — the 20 seeded recursion topics (what the tutors and students draw on), with Python examples and practice exercises.
-- **Assessment Bank** (`/assessment`) — the 20-question pre/post-test bank. Researchers/admins can edit a question's explanation inline; the answer options themselves come from the seed data.
+## 2. For students
 
-## 6. Teacher validation (independent human scoring)
+### Getting started
 
-This cross-checks the LLM judge against real people, blindly.
+Go to the app and choose **Create a free student account** (or `/register`). After signing up you land on **Home**.
+On a phone, the menu is a bar along the bottom of the screen; on a computer it's on the left.
 
-1. On **Teacher Validation** (`/teacher-validation`), add a teacher — optionally linking it to an existing platform account's email so that person can log in and review their own queue.
-2. Click **Assign N conversations** for that teacher — this randomly picks completed, not-yet-assigned conversations.
-3. The linked user signs in and goes to `/teacher-validation/review` to score their queue one conversation at a time. They only see the transcript and an anonymized code — never which tutor, model, or student profile produced it.
-4. Back on `/teacher-validation`, the **Agreement statistics** panel shows inter-teacher and judge-vs-teacher agreement (weighted Cohen's kappa). These show `—` until there's enough data (at least 2 overlapping scores) — that's intentional, not a bug.
+### Home
 
-## 7. Reports
+- **Today's goal** — a progress bar toward your daily number of questions (5 by default), with **Practice now**.
+- **Streak** — how many days in a row you've learned. It still counts yesterday's streak until you've been active
+  today, so it won't look broken first thing in the morning.
+- **Quick actions** — Ask the tutor, Continue chatting (your last chat), Take a quiz, Explore topics.
+- **Correct answers this week** and your **next achievement** to unlock.
 
-**Reports** (`/reports`) lists experiments with export options per experiment: **CSV**, **JSON** (raw run/metric data), and **Print report**, a formatted page covering methodology, configuration, and results — use your browser's Print → Save as PDF on that page to get a PDF.
+### Chatting with the tutor
 
-## 8. Connecting real LLM providers
+1. Open **Chat**. For a new chat, pick a teaching style — **Adapt to me**, **Guide me** or **Explain it** — or keep
+   your default (set in Settings).
+2. Type a question and press **Enter** (Shift+Enter for a new line), or tap a starter question such as
+   *"Walk me through factorial(4) on the call stack"*.
+3. Every chat is saved. Your past chats are listed on the left (on a phone, tap the history icon); to delete one,
+   use the bin icon and confirm.
 
-Everything above works out of the box on the `MOCK` model (deterministic, no cost, no network calls) so you can explore the whole platform immediately. For actual research results, add real API keys to `.env`:
+Under every tutor reply:
+- **Listen** — hear a short 2–3 sentence summary of the reply, with any code described in words.
+- **Read it all** — hear the whole reply (code itself is skipped and announced as "shown on screen").
+- **Copy** — copy the reply. Code blocks have their own **Copy** button.
+
+If you're using **Adapt to me** and get stuck twice, you'll see a note that the tutor *switched to a direct
+explanation* to help you past that step.
+
+**Talk instead of typing:** tap the microphone (**Speak your message**), speak, and your words appear in the box —
+check them, then send. Voice typing works in Chrome and Edge; the button is hidden in browsers that don't support it.
+
+AI tutors can make mistakes — check important answers.
+
+### Topics
+
+**Topics** has 20 short lessons, in order, from "Introduction to Recursion" to "Space Complexity of Recursive
+Algorithms".
+- Press **Listen** on any lesson card for a quick spoken summary.
+- Inside a lesson: **Listen to summary**, **Listen to full lesson**, a Python example, a step-by-step trace, common
+  mistakes, and **Try it yourself** exercises with hidden hints.
+- **Ask the tutor about this** starts a chat about that lesson, with the lesson's notes given to the tutor.
+
+### Practice quiz
+
+1. Open **Quiz** and choose **Quick** (5 questions), **Standard** (10) or **Full concept test** (all 20). You can pick
+   one topic or keep "All topics".
+2. For each question, pick an answer and press **Submit answer**. Shortcut keys: **1–4** (or A–D) to choose,
+   **Enter** to submit and move on. **Read question aloud** reads the question and all four options.
+3. You find out straight away whether you were right, with an encouraging message and an explanation —
+   **Listen to explanation** reads it aloud. Get several right in a row and you'll see your streak.
+4. At the end you see your score, how you did per topic, and a review of every answer (**Why?** shows the
+   explanation). **Ask the tutor about what I missed** opens a chat about the questions you got wrong.
+
+Mistakes don't count against you — they're part of learning. Unfinished quizzes can be resumed from the Quiz page.
+
+### My progress
+
+- **Day streak**, **Correct answers**, **Accuracy** and **Quizzes completed** (with your best score).
+- **Today's goal** progress.
+- Charts: **Correct answers — last 14 days**, **Quiz scores** for each finished quiz, and **Accuracy by topic**
+  (aim for 80% to master a topic). Topics you haven't tried are listed under **Not tried yet** — click one to practise
+  it. A topic you haven't tried shows as "not tried", never as 0%.
+- **Achievements** — 10 badges, each with a progress bar until earned:
+
+| Badge | How to earn it |
+|---|---|
+| First steps | Complete your first practice quiz |
+| Getting it | Answer 10 questions correctly |
+| Recursion regular | Answer 50 questions correctly |
+| Hot streak | Get 5 answers right in a row |
+| Perfect score | Score 100% on a quiz of 5 or more questions |
+| Building a habit | Learn 3 days in a row |
+| Week-long learner | Learn 7 days in a row |
+| Curious mind | Ask the tutor 10 questions |
+| Topic master | Reach 80% accuracy in a topic (at least 5 answers) |
+| All-rounder | Answer questions from every topic |
+
+### Settings — voice and accessibility
+
+Open **Settings** and press **Save settings** when done.
+- **Read tutor replies aloud automatically** — every new reply (and quiz feedback) is spoken without pressing Listen.
+- **What to read aloud** — **Short summary** or **Whole reply**.
+- **Speaking speed** — from 0.5× to 2×.
+- **Voice** — choose any voice your device has. **Test voice** previews your current choices before saving.
+- **Text size** — Normal, Large or Extra large (up to 125%), for the whole student app.
+- **Daily goal** and your **default teaching style** for new chats.
+
+The app also works with a keyboard alone and with screen readers: new tutor replies are announced, every chart has a
+readable data table behind it, a "Skip to content" link appears on the first Tab press, and charts don't animate.
+Dark mode is the sun/moon button at the top.
+
+## 3. For researchers
+
+### Running an experiment
+
+1. **Experiments → New experiment.** Give it a name and a research project.
+2. Choose the **tutor strategies**, **simulated student profiles**, **models**, and a **judge model**. The seeded
+   **MOCK** model needs no API key and is the safe choice for a trial run.
+3. **Protocol:**
+   - **Per question (proposal design)** — for each concept-test item, the simulated student answers it, talks to the
+     tutor about it, then answers it again. One conversation per item.
+   - **Whole test** — the full 20-question pretest, one tutoring conversation, the full posttest.
+4. Set **Concept-test items** (per-question only), **Repetitions per combination**, maximum conversation turn-pairs
+   and temperature. The form shows exactly how many runs (= conversations) this creates. The proposal's full study —
+   3 tutors × 3 students × 3 models × 20 items × 3 repetitions — is **1,620 conversations**.
+5. **Create experiment**, then **Expand into runs** (allowed once per experiment), then **Run experiment**. The page
+   shows live counts of completed, failed, pending and running runs, and lists the first 300 runs; failed runs can be
+   retried one by one.
+
+If a run shows **⚠ mock fallback** next to its model, that provider's API key isn't configured: the run actually used
+the MOCK provider and is **not** real research data.
+
+### Reading the results
+
+- **Dashboard** — totals, averages, tutor and model comparisons, recent experiments.
+- **Analytics** — starts with the headline question: *does the Hybrid tutor help students as much as the
+  Direct-Answer tutor without giving answers away?* (learning improvement and answer leakage side by side), followed by
+  comparisons by tutor, simulated student and model, with charts, Welch's t-test and Cohen's d. Everything there is
+  labeled **exploratory**.
+- **Conversation Explorer** — every transcript with its judge score. **LLM Judge** — the scoring rubric and recent
+  evaluations.
+- **Student App** in the sidebar opens the student experience, to see what students see.
+
+### Teacher validation
+
+1. In **Teacher Validation**, add a teacher reviewer and link them to their platform account's email.
+2. **Assign** a number of conversations; they're picked at random from completed ones.
+3. The teacher signs in and opens `/teacher-validation/review`, scoring one anonymised transcript at a time (they
+   never see which tutor, model or simulated student produced it).
+4. **Agreement statistics** show how well teachers agree with each other and with the judge (weighted Cohen's kappa).
+   A dash means there isn't enough overlapping data yet — that's deliberate, not an error.
+
+### Reports
+
+**Reports** lists experiments with **CSV**, **JSON** and **Print report**. The print page is laid out for paper — use
+your browser's Print → Save as PDF.
+
+### The concept test
+
+The 20 questions live in **Assessment Bank**, where researchers can edit each explanation. Correct answers are spread
+evenly — five each at A, B, C and D — so nobody can score by always picking the same letter. (The bank is version 2
+since that fix.) The questions have not yet been reviewed by faculty and should not be described as
+"faculty-validated" until they are.
+
+## 4. For admins
+
+### Users and roles
+
+Everyone who signs up starts as a **Student**. In **Settings → Users & roles**, change a person's role — for example
+make your co-researchers **Researcher** and your faculty reviewers **Teacher**. The change applies on their next page
+load; they don't need to sign in again. You can't change your own role.
+
+### Connecting real AI models
+
+Everything works without keys on the MOCK model, but research results need real models. Add keys to `.env` and
+restart the app:
 
 ```
 OPENAI_API_KEY="..."
@@ -68,8 +213,15 @@ GOOGLE_GEMINI_API_KEY="..."
 GROQ_API_KEY="..."
 ```
 
-Then on **Settings** (`/settings`, admin only) you can see which providers are configured and toggle which model configurations are selectable for new experiments/chats. Restart the app after changing `.env`.
+With `OPENAI_API_KEY` set, the student app also uses higher-quality **server voice** (OpenAI text-to-speech; choose
+it with `OPENAI_TTS_MODEL` and `OPENAI_TTS_VOICE`). Without it, students hear their browser's built-in voice, and
+spoken summaries are made by a simple fallback (the first few sentences) instead of the AI.
 
-## 9. Admin settings
+**Settings** shows which providers are configured (never the keys themselves) and lets admins turn individual models
+on or off.
 
-`/settings` (ADMIN role only) shows which provider API keys are configured (never the key values themselves), lets you activate/deactivate individual model configurations, and shows your own account info.
+### The small "N" badge
+
+When the app is run with `npm run dev`, Next.js shows a small round "N" badge in a corner. It's a developer tool, not
+part of the app: it never appears in the production build or Docker image. Hide it from its own menu (Preferences) if
+it's in the way.

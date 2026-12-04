@@ -23,11 +23,29 @@ export interface PairwiseComparison {
   meaningful: boolean;
 }
 
+export interface HeadlineMetric {
+  hybrid: DescriptiveStats | null;
+  direct: DescriptiveStats | null;
+  cohensD: number | null;
+  welch: { t: number; approxPValue: number; df: number } | null;
+}
+
+/**
+ * Objective 4's headline question: does the Hybrid tutor produce learning gains comparable to the Direct-Answer
+ * tutor while leaking fewer answers? Null when either tutor has no completed runs yet.
+ */
+export interface HybridVsDirect {
+  improvement: HeadlineMetric;
+  answerLeakage: HeadlineMetric;
+  meaningful: boolean;
+}
+
 export interface AnalyticsResult {
   byTutor: GroupStats[];
   byStudentAgent: GroupStats[];
   byModelProvider: GroupStats[];
   tutorPairwiseComparisons: PairwiseComparison[];
+  hybridVsDirect: HybridVsDirect | null;
   hasData: boolean;
   minSampleSizeForInference: number;
 }
@@ -105,11 +123,33 @@ export async function getAnalytics(): Promise<AnalyticsResult> {
     }
   }
 
+  const hybridRows = tutorGroups.get("hybrid")?.rows ?? [];
+  const directRows = tutorGroups.get("direct")?.rows ?? [];
+  const compare = (pick: (r: (typeof metrics)[number]) => number): HeadlineMetric => {
+    const a = hybridRows.map(pick);
+    const b = directRows.map(pick);
+    return {
+      hybrid: describe(a),
+      direct: describe(b),
+      cohensD: cohensD(a, b),
+      welch: a.length >= MIN_N && b.length >= MIN_N ? welchTTest(a, b) : null,
+    };
+  };
+  const hybridVsDirect: HybridVsDirect | null =
+    hybridRows.length && directRows.length
+      ? {
+          improvement: compare((r) => r.percentPointImprovement),
+          answerLeakage: compare((r) => r.answerLeakageRate),
+          meaningful: hybridRows.length >= MIN_N && directRows.length >= MIN_N,
+        }
+      : null;
+
   return {
     byTutor,
     byStudentAgent,
     byModelProvider,
     tutorPairwiseComparisons,
+    hybridVsDirect,
     hasData: metrics.length > 0,
     minSampleSizeForInference: MIN_N,
   };

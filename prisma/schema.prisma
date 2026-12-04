@@ -16,6 +16,7 @@ enum UserRole {
   RESEARCHER
   TEACHER
   VIEWER
+  STUDENT
 }
 
 model User {
@@ -23,7 +24,7 @@ model User {
   email        String   @unique
   passwordHash String
   name         String
-  role         UserRole @default(RESEARCHER)
+  role         UserRole @default(STUDENT)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -31,8 +32,94 @@ model User {
   experiments      Experiment[]
   auditLogs        AuditLog[]
   teacherProfile   Teacher?
+  studentChats     StudentChat[]
+  quizAttempts     StudentQuizAttempt[]
+  preference       StudentPreference?
 
   @@index([role])
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Student-facing app (end users): chats, practice quizzes, preferences.
+// Kept separate from the research tables so live student usage is never mixed
+// into simulated-learner experiment data.
+// ────────────────────────────────────────────────────────────────────────────
+
+model StudentChat {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tutorKey  String // socratic | direct | hybrid
+  title     String
+  topicSlug String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  messages StudentChatMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+enum StudentChatRole {
+  USER
+  ASSISTANT
+}
+
+model StudentChatMessage {
+  id        String          @id @default(cuid())
+  chatId    String
+  chat      StudentChat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  role      StudentChatRole
+  content   String
+  metadata  Json? // tutor state (e.g. HybridState) and a cached spoken summary
+  createdAt DateTime        @default(now())
+
+  @@index([chatId, createdAt])
+}
+
+model StudentQuizAttempt {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questionIds   Json // string[] chosen server-side at creation, in presentation order
+  questionCount Int
+  score         Int       @default(0)
+  startedAt     DateTime  @default(now())
+  completedAt   DateTime?
+
+  answers StudentQuizAnswer[]
+
+  @@index([userId, startedAt])
+}
+
+model StudentQuizAnswer {
+  id               String             @id @default(cuid())
+  attemptId        String
+  attempt          StudentQuizAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  questionId       String
+  question         AssessmentQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedOptionId String
+  selectedOption   AssessmentOption   @relation(fields: [selectedOptionId], references: [id], onDelete: Cascade)
+  isCorrect        Boolean
+  timeSpentSec     Int
+  answeredAt       DateTime           @default(now())
+
+  @@unique([attemptId, questionId])
+  @@index([attemptId])
+}
+
+model StudentPreference {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  autoVoice      Boolean  @default(false)
+  voiceMode      String   @default("summary") // summary | full
+  speechRate     Float    @default(1)
+  voiceName      String?
+  textSize       String   @default("normal") // normal | large | xlarge
+  dailyGoal      Int      @default(5)
+  preferredTutor String   @default("hybrid")
+  updatedAt      DateTime @updatedAt
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -103,14 +190,19 @@ model ExperimentRun {
   modelConfigId    String
   modelConfig      ModelConfiguration @relation(fields: [modelConfigId], references: [id])
 
-  status              RunStatus @default(PENDING)
+  status              RunStatus           @default(PENDING)
   questionBankVersion String
+  // Set only for the per-question protocol: the one concept-test item this run's
+  // pretest → conversation → posttest is about. Null means the whole-test protocol.
+  questionId          String?
+  question            AssessmentQuestion? @relation(fields: [questionId], references: [id])
+  repetition          Int                 @default(0)
   temperature         Float
   seed                Int?
-  attemptCount        Int       @default(0)
+  attemptCount        Int                 @default(0)
   errorMessage        String?
-  totalTokensUsed     Int       @default(0)
-  costUsd             Float     @default(0)
+  totalTokensUsed     Int                 @default(0)
+  costUsd             Float               @default(0)
 
   startedAt   DateTime?
   completedAt DateTime?
@@ -233,8 +325,10 @@ model AssessmentQuestion {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  options   AssessmentOption[]
-  responses AssessmentResponse[]
+  options        AssessmentOption[]
+  responses      AssessmentResponse[]
+  studentAnswers StudentQuizAnswer[]
+  experimentRuns ExperimentRun[]
 }
 
 model AssessmentOption {
@@ -245,7 +339,8 @@ model AssessmentOption {
   isCorrect  Boolean            @default(false)
   order      Int
 
-  responses AssessmentResponse[]
+  responses      AssessmentResponse[]
+  studentAnswers StudentQuizAnswer[]
 }
 
 enum AssessmentPhase {

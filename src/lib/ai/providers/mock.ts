@@ -1,4 +1,5 @@
 import { ChatMessage, LLMCallOptions, LLMProvider, LLMResult } from "../types";
+import { extractiveSummary } from "@/lib/speech/text";
 
 /**
  * Deterministic provider used in tests, CI and local dev when no API key is
@@ -86,6 +87,10 @@ function mockReply(messages: ChatMessage[], jsonMode?: boolean): string {
       return mockClassification(user);
     }
     return mockJudgeOutput();
+  }
+
+  if (promptLower.includes("spoken summary")) {
+    return extractiveSummary(user);
   }
 
   if (promptLower.includes("teaching policy: socratic")) {

@@ -1,11 +1,11 @@
 import { prisma } from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess } from "@/lib/auth/guard";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { ProfileDetail } from "@/components/simulated-learners/profile-detail";
 
 export default async function SimulatedLearnersPage() {
-  await requireSession();
+  await requireResearchAccess();
   const studentAgents = await prisma.studentAgent.findMany({
     include: { profiles: true },
     orderBy: { createdAt: "asc" },

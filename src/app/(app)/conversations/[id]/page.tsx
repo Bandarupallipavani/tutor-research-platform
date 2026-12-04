@@ -1,10 +1,10 @@
 import { prisma } from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess } from "@/lib/auth/guard";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
 export default async function ConversationDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireSession();
+  await requireResearchAccess();
   const { id } = await params;
 
   const conversation = await prisma.conversation.findUniqueOrThrow({

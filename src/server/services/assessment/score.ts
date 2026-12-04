@@ -21,10 +21,12 @@ export async function runAssessment(params: {
   modelConfig: ModelConfiguration;
   /** Required (and only used) for the POST phase: the just-completed tutoring conversation, as plain text turns. */
   conversationTranscript?: string;
+  /** Restrict to these items (the per-question protocol passes exactly one); omit for the whole active bank. */
+  questionIds?: string[];
   seed?: number;
 }) {
   const questions = await prisma.assessmentQuestion.findMany({
-    where: { isActive: true },
+    where: params.questionIds ? { id: { in: params.questionIds } } : { isActive: true },
     include: { options: true },
     orderBy: { createdAt: "asc" },
   });
@@ -55,7 +57,7 @@ export async function runAssessment(params: {
 
   const system = `${params.studentSystemPrompt}
 
-You are now taking a 20-question multiple-choice quiz about recursion, answering strictly as this student would. ${phaseInstruction}
+You are now taking a ${questions.length}-question multiple-choice quiz about recursion, answering strictly as this student would. ${phaseInstruction}
 
 Respond with ONLY a JSON object: {"answers": [{"questionId": "<id>", "selected": "A"|"B"|"C"|"D"}, ...]} covering every question, in order, using the given question ids.`;
 
@@ -80,12 +82,14 @@ Respond with ONLY a JSON object: {"answers": [{"questionId": "<id>", "selected":
   }
 
   let score = 0;
+  const responses: { questionId: string; selectedLetter: string | null; isCorrect: boolean }[] = [];
   for (const question of questions) {
     const sortedOptions = question.options.slice().sort((a, b) => a.order - b.order);
     const letter = answerByQuestionId.get(question.id);
     const selectedOption = letter ? sortedOptions[LETTERS.indexOf(letter)] : undefined;
     const isCorrect = selectedOption?.isCorrect ?? false;
     if (isCorrect) score += 1;
+    responses.push({ questionId: question.id, selectedLetter: selectedOption ? letter! : null, isCorrect });
 
     await prisma.assessmentResponse.create({
       data: {
@@ -105,5 +109,5 @@ Respond with ONLY a JSON object: {"answers": [{"questionId": "<id>", "selected":
     data: { score, completedAt: new Date() },
   });
 
-  return { attempt: completed, usage: result.usage, costUsd: result.costUsd };
+  return { attempt: completed, responses, usage: result.usage, costUsd: result.costUsd };
 }

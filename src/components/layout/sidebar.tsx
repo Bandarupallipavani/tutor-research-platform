@@ -15,12 +15,14 @@ import {
   FileText,
   Settings,
   MessageCircle,
+  School,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/experiments", label: "Experiments", icon: FlaskConical },
+  { href: "/learn", label: "Student App", icon: School },
   { href: "/tutors", label: "Try a Tutor", icon: MessageCircle },
   { href: "/conversations", label: "Conversation Explorer", icon: MessagesSquare },
   { href: "/learning-content", label: "Learning Modules", icon: BookOpen },

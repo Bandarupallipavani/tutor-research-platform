@@ -58,6 +58,49 @@ export default async function AnalyticsPage() {
         <>
           <Card>
             <CardHeader>
+              <CardTitle>Headline question: Hybrid vs. Direct-Answer</CardTitle>
+              <CardDescription>
+                Does the Hybrid tutor help students as much as the Direct-Answer tutor without giving answers away? Learning gain should be similar; answer
+                leakage should be lower. Exploratory — see the sample-size note above.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {!analytics.hybridVsDirect ? (
+                <p className="py-4 text-sm text-muted-foreground">Needs completed runs from both the Hybrid and the Direct-Answer tutor.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Metric</TableHead>
+                      <TableHead>Hybrid (M ± SD, n)</TableHead>
+                      <TableHead>Direct-Answer (M ± SD, n)</TableHead>
+                      <TableHead>Cohen&apos;s d</TableHead>
+                      <TableHead>Approx. p</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(
+                      [
+                        ["Learning improvement (percentage points)", analytics.hybridVsDirect.improvement],
+                        ["Answer leakage rate (0 = none, 1 = max)", analytics.hybridVsDirect.answerLeakage],
+                      ] as const
+                    ).map(([label, m]) => (
+                      <TableRow key={label}>
+                        <TableCell className="font-medium">{label}</TableCell>
+                        <TableCell>{m.hybrid ? `${m.hybrid.mean} ± ${m.hybrid.stdDev} (n=${m.hybrid.n})` : "—"}</TableCell>
+                        <TableCell>{m.direct ? `${m.direct.mean} ± ${m.direct.stdDev} (n=${m.direct.n})` : "—"}</TableCell>
+                        <TableCell>{m.cohensD ?? "—"}</TableCell>
+                        <TableCell>{m.welch?.approxPValue ?? "—"}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
               <CardTitle>Socratic vs. Direct-Answer vs. Hybrid — multi-metric profile</CardTitle>
             </CardHeader>
             <CardContent>

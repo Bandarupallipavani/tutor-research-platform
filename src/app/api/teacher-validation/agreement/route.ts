@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess } from "@/lib/auth/guard";
 import { apiError } from "@/lib/api/handler";
 import { JUDGE_CRITERIA } from "@/server/services/judge/rubric";
 import { meanPairwiseWeightedKappa, pearsonCorrelation, weightedKappa } from "@/lib/stats/agreement";
 
 export async function GET() {
   try {
-    await requireSession();
+    await requireResearchAccess();
 
     const teacherEvaluations = await prisma.teacherEvaluation.findMany({
       where: { completedAt: { not: null } },

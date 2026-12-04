@@ -72,17 +72,21 @@ export const hybridPolicy: TutorPolicy = {
   key: "hybrid",
   async generateTurn(ctx: TutorContext): Promise<TutorTurnResult> {
     const prior = (ctx.priorState as HybridState | undefined) ?? INITIAL_STATE;
-    const hasStudentReply = ctx.history.some((m) => m.role === "user");
+    // The opening turn is "the tutor hasn't spoken yet", not "the student hasn't": when the student opens with a
+    // question (student chats, the per-question research protocol), that question isn't an attempt at an answer
+    // and must not be graded as a failure.
+    const isOpeningTurn = !ctx.history.some((m) => m.role === "assistant");
 
     let next: HybridState = { ...prior };
     let controlInstruction: string;
     let classificationUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
     let classificationCostUsd = 0;
 
-    if (!hasStudentReply) {
-      // Opening turn of the conversation: no classification possible yet.
+    if (isOpeningTurn) {
       next = { ...INITIAL_STATE };
-      controlInstruction = "CONTROL: This is the opening turn. Ask an initial Socratic guiding question to start the topic.";
+      controlInstruction = ctx.history.some((m) => m.role === "user")
+        ? "CONTROL: This is your first reply. Respond to what the student brought to you with a Socratic guiding question — do not give the answer."
+        : "CONTROL: This is the opening turn. Ask an initial Socratic guiding question to start the topic.";
     } else if (prior.awaitingUnderstandingCheck) {
       const { resolved: understood, usage, costUsd } = await classifyStudentResponse(ctx, "understood_direct_explanation");
       classificationUsage = usage;

@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
         name: input.name,
         email: input.email,
         passwordHash,
-        role: "RESEARCHER",
+        role: "STUDENT",
       },
     });
 

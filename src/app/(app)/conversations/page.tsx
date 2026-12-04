@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess } from "@/lib/auth/guard";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export default async function ConversationsPage() {
-  await requireSession();
+  await requireResearchAccess();
   const conversations = await prisma.conversation.findMany({
     orderBy: { startedAt: "desc" },
     take: 100,

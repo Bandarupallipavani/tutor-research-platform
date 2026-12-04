@@ -1,50 +1,59 @@
 import { prisma } from "@/lib/db/prisma";
-import { experimentConfigSchema } from "@/lib/validation/experiment";
+import { AuthError } from "@/lib/auth/guard";
+import { experimentConfigSchema, planRunMatrix } from "@/lib/validation/experiment";
 import { executeExperimentRun } from "./orchestrator";
 
-/** Creates one ExperimentRun per (tutor × student profile × model) combination, all starting PENDING. */
+/**
+ * Creates every run in the experiment's matrix (see planRunMatrix), all PENDING. Each run pins the tutor's active
+ * prompt version and the question-bank version at expansion time so it stays reproducible if either changes later.
+ */
 export async function expandExperimentRuns(experimentId: string): Promise<string[]> {
   const experiment = await prisma.experiment.findUniqueOrThrow({ where: { id: experimentId } });
   const config = experimentConfigSchema.parse(experiment.config);
+
+  if ((await prisma.experimentRun.count({ where: { experimentId } })) > 0) {
+    throw new AuthError("This experiment has already been expanded into runs.", 409);
+  }
 
   const tutorAgents = await prisma.tutorAgent.findMany({
     where: { key: { in: config.tutorAgentKeys } },
     include: { promptVersions: { where: { isActive: true }, orderBy: { version: "desc" }, take: 1 } },
   });
-  const latestQuestionVersion = await prisma.assessmentQuestion.aggregate({ _max: { version: true } });
-  const questionBankVersion = String(latestQuestionVersion._max.version ?? 1);
-
-  const runIds: string[] = [];
-  let index = 0;
+  const promptByTutor = new Map<string, { tutorAgentId: string; promptVersionId: string }>();
   for (const tutorKey of config.tutorAgentKeys) {
     const tutorAgent = tutorAgents.find((t) => t.key === tutorKey);
     const promptVersion = tutorAgent?.promptVersions[0];
     if (!tutorAgent || !promptVersion) {
       throw new Error(`No active prompt version found for tutor "${tutorKey}" — seed the database first.`);
     }
-
-    for (const studentProfileId of config.studentProfileIds) {
-      for (const modelConfigId of config.modelConfigIds) {
-        const run = await prisma.experimentRun.create({
-          data: {
-            experimentId,
-            tutorAgentId: tutorAgent.id,
-            promptVersionId: promptVersion.id,
-            studentProfileId,
-            modelConfigId,
-            questionBankVersion,
-            temperature: config.temperature,
-            seed: config.seed != null ? config.seed + index : null,
-            status: "PENDING",
-          },
-        });
-        runIds.push(run.id);
-        index += 1;
-      }
-    }
+    promptByTutor.set(tutorKey, { tutorAgentId: tutorAgent.id, promptVersionId: promptVersion.id });
   }
 
-  return runIds;
+  const [latestQuestionVersion, questions] = await Promise.all([
+    prisma.assessmentQuestion.aggregate({ _max: { version: true } }),
+    prisma.assessmentQuestion.findMany({ where: { isActive: true }, orderBy: { createdAt: "asc" }, select: { id: true } }),
+  ]);
+  const questionBankVersion = String(latestQuestionVersion._max.version ?? 1);
+
+  const plan = planRunMatrix(config, questions.map((q) => q.id));
+  if (plan.length === 0) throw new Error("This configuration produces no runs — check that the question bank is seeded.");
+
+  const created = await prisma.experimentRun.createManyAndReturn({
+    data: plan.map((p) => ({
+      experimentId,
+      ...promptByTutor.get(p.tutorKey)!,
+      studentProfileId: p.studentProfileId,
+      modelConfigId: p.modelConfigId,
+      questionId: p.questionId,
+      repetition: p.repetition,
+      questionBankVersion,
+      temperature: config.temperature,
+      seed: p.seed,
+      status: "PENDING" as const,
+    })),
+    select: { id: true },
+  });
+  return created.map((r) => r.id);
 }
 
 /** Runs all PENDING runs for an experiment with a concurrency cap, retrying nothing automatically — failed runs stay FAILED for manual/explicit retry. */

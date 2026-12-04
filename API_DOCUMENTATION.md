@@ -1,52 +1,127 @@
 # API Documentation
 
-All routes are under `src/app/api/`. Every route except `POST /api/auth/*` requires a valid session cookie
-(`requireSession()`), enforced both by the route handler itself and by `src/proxy.ts` (unauthenticated API requests
-get a `401` before the handler even runs). Errors are mapped by `apiError()` (`src/lib/api/handler.ts`):
-`AuthError` → its own status (401/403), Zod `ZodError` → `400` with `{error, issues}`, anything else → `500` with a
-generic message (the real error is logged server-side, never leaked to the client).
+All routes are under `src/app/api/`. Every route except `POST /api/auth/*` and `GET /api/auth/session` requires a
+valid session cookie, enforced both by the route handler and by `src/proxy.ts` (unauthenticated API requests get a
+`401` before the handler runs). Errors are mapped by `apiError()` (`src/lib/api/handler.ts`): `AuthError` → its own
+status (400/401/403/404/409/429), Zod `ZodError` → `400` with `{error, issues}`, anything else → `500` with a generic
+message (the real error is logged server-side, never leaked to the client).
+
+## Access levels
+
+Guards live in `src/lib/auth/guard.ts`. The session cookie proves identity, but **the role is re-read from the
+database on every check** (`getCurrentUser`), so a role change made by an admin takes effect on the user's next
+request — no re-login.
+
+| Guard | Who passes | Used for |
+|---|---|---|
+| `requireSession()` | any signed-in user, including `STUDENT` | the student app (`/api/student/*`), teacher review queue |
+| `requireResearchAccess()` | `ADMIN`, `RESEARCHER`, `TEACHER`, `VIEWER` — every role **except** `STUDENT` | read-only research data |
+| `requireResearcher()` | `ADMIN`, `RESEARCHER` | creating and running research (projects, experiments, expand/run/retry) |
+| `requireRole(...)` | the listed roles | admin settings, exports, edits |
+
+Students therefore get `403` from every research route; Viewers and Teachers can read research data but not create
+or run experiments.
 
 ## Auth — `src/app/api/auth/`
 
 ### `POST /api/auth/register`
-No auth required. Rate-limited: 5 requests/min per IP (`checkRateLimit`).
-Body: `{ name: string (2-100 chars), email: string, password: string (min 8) }` — validated by `registerSchema`.
+No auth. Rate-limited: 5 requests/min per IP. Body: `{ name: string (2-100), email: string, password: string (min 8) }`
+(`registerSchema`).
 - `409` if the email is already registered.
-- `200` → `{ user: { id, name, email, role } }`, sets the `tutor_session` HttpOnly cookie. New accounts are always
-  created with role `RESEARCHER`.
+- `200` → `{ user: { id, name, email, role } }` and sets the `tutor_session` HttpOnly cookie. **Every new account is a
+  `STUDENT`.** Researchers, teachers and admins are promoted by an admin (`PATCH /api/users/[id]`).
 
 ### `POST /api/auth/login`
-No auth required. Rate-limited: 10 requests/min per IP.
-Body: `{ email, password }` — validated by `loginSchema`.
-- `401` on invalid credentials (same message whether the email doesn't exist or the password is wrong, to avoid
-  user enumeration).
-- `200` → `{ user: { id, name, email, role } }`, sets the session cookie.
+No auth. Rate-limited: 10 requests/min per IP. Body: `{ email, password }`.
+- `401` on invalid credentials (same message whether the email or the password is wrong).
+- `200` → `{ user: { id, name, email, role } }`, sets the cookie. The login page sends `STUDENT` to `/learn` and every
+  other role to `/dashboard` (unless a `?next=` path was given).
 
 ### `POST /api/auth/logout`
-No body. Clears the session cookie, logs a `USER_LOGOUT` audit entry if a session existed. `200` → `{ ok: true }`.
+Clears the cookie; logs `USER_LOGOUT` if a session existed. `200` → `{ ok: true }`.
 
 ### `GET /api/auth/session`
-`200` → `{ session: SessionPayload | null }` where `SessionPayload = { userId, email, name, role }`.
+`200` → `{ session: { userId, email, name, role } | null }` (decoded from the cookie).
+
+## Users — `src/app/api/users/[id]/route.ts`
+
+### `PATCH /api/users/[id]`
+`ADMIN` only. Body: `{ role: "ADMIN"|"RESEARCHER"|"TEACHER"|"VIEWER"|"STUDENT" }`.
+- `400` if an admin tries to change their **own** role (prevents locking yourself out of admin settings).
+- `200` → `{ user: { id, name, email, role } }`. Logs `USER_ROLE_CHANGED` with `{ from, to }`.
+The admin UI for this is the "Users & roles" card on `/settings`.
+
+## Student app — `src/app/api/student/`
+
+All `requireSession()` (any signed-in user — researchers can use the student app too). Every chat and quiz is scoped
+to its owner: someone else's chat or quiz returns `404` (the same as a missing one, so ids can't be probed).
+
+### Chats
+- **`GET /api/student/chats`** → `{ chats: { id, title, tutorKey, topicSlug, updatedAt }[] }`, newest first.
+- **`POST /api/student/chats`** — body `{ tutorKey: "socratic"|"direct"|"hybrid", topicSlug?: string, message?: string
+  (1-4000) }`. Creates a chat; if `message` is given it is sent as the first turn in the same request
+  (rate-limited 20 messages/min per user). `400` for an unknown `topicSlug`. `200` → `{ chat, messages }` where
+  `messages` is `[userMessage, assistantMessage]` (empty without `message`). A chat started from a topic is titled
+  with the topic; otherwise the title is the first message (truncated to 60 chars).
+- **`GET /api/student/chats/[id]`** → `{ chat, messages }`, messages oldest first.
+- **`DELETE /api/student/chats/[id]`** → `{ ok: true }` (messages cascade).
+- **`POST /api/student/chats/[id]/messages`** — body `{ content: string (1-4000) }`. Rate-limited 20/min per user.
+  Runs one tutor turn with the chat's teaching policy and returns `{ chat, userMessage, assistantMessage }`. The tutor
+  reply is generated **before** anything is saved, so a failed model call leaves no unanswered message behind.
+
+Client message shape (`toClientMessage`): `{ id, role: "user"|"assistant", content, createdAt, switchedToDirect }` —
+`switchedToDirect` is true on a Hybrid reply where the tutor switched to a direct explanation. Internal tutor state
+(e.g. `HybridState`) is stored on the message but never sent to the browser.
+
+### Spoken summaries and voice
+- **`POST /api/student/chats/[id]/messages/[messageId]/summary`** → `{ summary, cached, source? }`. A 2-3 sentence,
+  speech-friendly summary of one tutor reply (`src/server/services/student/speech-summary.ts`). Generated once with the
+  default model, falling back to a deterministic extractive summary when no real model is configured or the call
+  fails (`source: "extractive"`), then cached on the message. Rate-limited 30/min per user. `404` if the message isn't
+  a tutor reply in that chat.
+- **`GET /api/student/speech/tts`** → `{ serverTts: boolean }` — whether server-side voice is available
+  (`OPENAI_API_KEY` set and `LLM_FORCE_MOCK` not `true`).
+- **`POST /api/student/speech/tts`** — body `{ text: string (1-1500) }`. Rate-limited 30/min per user. `200` →
+  `audio/mpeg` bytes from OpenAI TTS (`OPENAI_TTS_MODEL`, default `gpt-4o-mini-tts`; `OPENAI_TTS_VOICE`, default
+  `coral`). `501` when server voice isn't configured — the client then uses the browser's own speech synthesis.
+
+### Practice quiz
+- **`GET /api/student/quiz`** → `{ attempts: { id, questionCount, score, startedAt, completedAt }[] }` (latest 20).
+- **`POST /api/student/quiz`** — body `{ questionCount: 1-20, category?: string }`. Picks random active questions
+  server-side (fewer if the category has fewer) and stores their order on the attempt. `400` if none match.
+  `200` → `{ attemptId }`.
+- **`GET /api/student/quiz/[attemptId]`** → `{ quiz: { id, questionCount, score, completedAt, questions[] } }`. Each
+  question has `{ id, text, category, difficulty, options: { id, text }[], result }`. **Options never include
+  `isCorrect`**; `result` (`{ selectedOptionId, isCorrect, correctOptionId, explanation }`) is filled in only for
+  questions already answered.
+- **`POST /api/student/quiz/[attemptId]/answer`** — body `{ questionId, selectedOptionId, timeSpentSec (0-3600) }`.
+  `400` if the question isn't in this quiz or the option isn't one of its options; `409` if already answered.
+  `200` → `{ isCorrect, correctOptionId, explanation, encouragement, correctStreak, score, answeredCount, completed,
+  summary }` — `summary` (`{ headline, message, scorePct }`, e.g. "New personal best!") is set only on the answer that
+  completes the quiz.
+
+### Progress and preferences
+- **`GET /api/student/progress?tz=<IANA zone>`** — `tz` is the browser's time zone (invalid → UTC), so "today" and
+  streaks follow the student's own calendar. Returns `{ totals, today: { answered, goal, message }, streakDays,
+  dailyActivity (14 days), quizHistory (last 20 completed), byCategory, achievements, lastChat }`. In `byCategory`, a
+  topic never attempted has `accuracyPct: null` — **not 0** ("not tried yet" is different from "got everything
+  wrong"). The 10 achievements are computed from the data on every request, never stored.
+- **`GET /api/student/preferences`** → `{ preferences }` (defaults if never saved).
+- **`PUT /api/student/preferences`** — body `{ autoVoice: boolean, voiceMode: "summary"|"full", speechRate: 0.5-2,
+  voiceName: string|null, textSize: "normal"|"large"|"xlarge", dailyGoal: 1-50, preferredTutor:
+  "socratic"|"direct"|"hybrid" }` → `{ preferences }`.
 
 ## Research projects — `src/app/api/research-projects/route.ts`
-
-### `GET /api/research-projects`
-Auth required. Returns the **caller's own** projects only (`where: { ownerId: session.userId }`).
-`200` → `{ projects: (ResearchProject & { _count: { experiments: number } })[] }`.
-
-### `POST /api/research-projects`
-Auth required. Body: `{ name: string (2-200 chars), description?: string (max 2000) }`.
-`200` → `{ project: ResearchProject }`. Logs `PROJECT_CREATED`.
+- **`GET`** — research access. The caller's **own** projects only → `{ projects }` with `_count.experiments`.
+- **`POST`** — researcher. Body `{ name (2-200), description? (≤2000) }` → `{ project }`. Logs `PROJECT_CREATED`.
 
 ## Experiments — `src/app/api/experiments/`
 
 ### `GET /api/experiments`
-Auth required. Returns **all** experiments platform-wide (not scoped to the caller — any authenticated researcher
-can see all experiments; only creating/mutating is ownership-checked).
-`200` → `{ experiments: (Experiment & { project: {id,name}, _count: {runs} })[] }`.
+Research access. All experiments platform-wide → `{ experiments }` with `project` and `_count.runs`.
 
 ### `POST /api/experiments`
-Auth required. Body (`createExperimentSchema`):
+Researcher. Body (`createExperimentSchema`):
 ```ts
 {
   projectId: string,
@@ -61,92 +136,73 @@ Auth required. Body (`createExperimentSchema`):
     concurrencyLimit?: number,   // 1-10, default 3
     temperature?: number,        // 0-2, default 0.7
     seed?: number,
+    protocol?: "per_question" | "whole_test",  // default "per_question"
+    repetitions?: number,        // 1-10, default 1
+    questionLimit?: number,      // per_question only: first N active items in bank order; omit for all
   }
 }
 ```
-- `403` if the caller doesn't own `projectId`.
-- `200` → `{ experiment: Experiment }` (status starts `DRAFT`). Logs `EXPERIMENT_CREATED`.
+`403` if the caller doesn't own `projectId`. `200` → `{ experiment }` (status `DRAFT`). Logs `EXPERIMENT_CREATED`.
 
 ### `GET /api/experiments/[id]`
-Auth required. `200` → `{ experiment: Experiment & { project, metrics, runs: (ExperimentRun & { tutorAgent,
-studentProfile: {studentAgent}, modelConfig, metrics })[] } }`, runs ordered by `createdAt` ascending.
+Research access. → `{ experiment, statusCounts, totalRuns }`:
+- `statusCounts` — `{ [RunStatus]: count }` over **all** runs;
+- `totalRuns` — the full run count;
+- `experiment.runs` — only the **first 300** runs (by `createdAt`), each with `tutorAgent`,
+  `studentProfile.studentAgent`, `modelConfig`, `metrics`, `question.text` (per-question runs), `repetition`, and its
+  `warn`/`error` logs. A proposal-scale experiment has ~1,620 runs and the page polls this every few seconds; use the
+  export route for every run.
 
 ### `POST /api/experiments/[id]/expand`
-Auth required. Creates one `ExperimentRun` per (tutor × student profile × model) combination from the experiment's
-config (see `expandExperimentRuns`, ARCHITECTURE.md). `200` → `{ runIds: string[] }`. Logs `EXPERIMENT_EXPANDED`
-with `{runCount}`. Throws (→ `500`) if a selected tutor has no active `TutorPromptVersion` (i.e. the DB wasn't
-seeded).
+Researcher. Creates the full run matrix once (`planRunMatrix`, `src/lib/validation/experiment.ts`): tutors × student
+profiles × models × (concept-test items, per-question protocol only) × repetitions. Each run pins the tutor's active
+prompt version and the question-bank version. `200` → `{ runIds }`. **`409` if the experiment already has runs** —
+expansion is once-only so a double-click can't duplicate the matrix. Logs `EXPERIMENT_EXPANDED` with `{runCount}`.
 
 ### `POST /api/experiments/[id]/run`
-Auth required. **Fire-and-forget**: starts `runExperimentBatch(id)` without awaiting it and returns immediately.
-`202` → `{ status: "started" }`. Logs `EXPERIMENT_BATCH_STARTED` *before* the batch runs (not after completion).
-Poll `GET /api/experiments/[id]` for live status; a batch failure is logged server-side via `console.error`, not
-surfaced through this response.
+Researcher. Fire-and-forget: starts `runExperimentBatch(id)` over every `PENDING` run and returns `202` →
+`{ status: "started" }`. Poll `GET /api/experiments/[id]` for progress.
 
 ### `POST /api/experiments/[id]/runs/[runId]/retry`
-Auth required. Resets the run to `PENDING` and re-executes it (fire-and-forget, same pattern as `/run`).
-`202` → `{ status: "retrying" }`. Logs `EXPERIMENT_RUN_RETRIED`.
+Researcher. Resets the run to `PENDING` and re-executes it (fire-and-forget). `202` → `{ status: "retrying" }`.
 
-## Reference data (all `GET`, auth required, read-only)
+### `GET /api/experiments/[id]/export?format=csv|json`
+`RESEARCHER`/`ADMIN`. Every run of the experiment joined with its metrics, tutor, student profile and model, as a CSV
+(`Content-Disposition: attachment`) or JSON download.
 
-### `GET /api/tutor-agents`
-`200` → `{ tutorAgents: (TutorAgent & { promptVersions: TutorPromptVersion[1] })[] }` — each tutor's current active
-prompt version only (`where: isActive, orderBy: version desc, take: 1`).
+## Reference data (research access, read-only)
+- **`GET /api/tutor-agents`** → `{ tutorAgents }`, each with its current active prompt version only.
+- **`GET /api/student-profiles`** → `{ studentProfiles }` with `studentAgent` (the simulated learners, not real students).
+- **`GET /api/model-configurations`** → `{ modelConfigurations }` — active configs, ordered by provider then model.
+- **`GET /api/assessment-questions`** → `{ activeCount }` — size of the active concept-test bank (used to size the
+  per-question protocol on the new-experiment form).
+- **`GET /api/dashboard/summary`** → `DashboardSummary` (`src/server/services/dashboard/summary.ts`): totals, averages
+  (null-valued fields when there is no data — never a fake 0), `hasData`, tutor/model comparison rows, latest 8
+  experiments.
 
-### `GET /api/student-profiles`
-`200` → `{ studentProfiles: (StudentProfile & { studentAgent: StudentAgent })[] }`.
+## Admin and researcher edits
+- **`PATCH /api/assessment-questions/[id]`** — `RESEARCHER`/`ADMIN`. Body `{ explanation: string }`. Only the
+  explanation is editable; options and correctness are seed-controlled.
+- **`PATCH /api/model-configurations/[id]`** — `ADMIN`. Body `{ isActive: boolean }`.
 
-### `GET /api/model-configurations`
-`200` → `{ modelConfigurations: ModelConfiguration[] }` — active configs only, ordered by provider then model name.
+## Teacher validation — `src/app/api/teacher-validation/`
+- **`GET /teachers`** — research access → `{ teachers }`. **`POST /teachers`** — `ADMIN`/`RESEARCHER`; body
+  `{ name, email, linkToUserEmail? }`.
+- **`POST /assign`** — `ADMIN`/`RESEARCHER`; body `{ teacherId, count }`; randomly assigns up to `count` completed,
+  not-yet-assigned conversations for blind review.
+- **`GET /queue`** — any signed-in user; their own pending/completed assignments, resolved via `Teacher.userId`
+  (`404` if no `Teacher` is linked to the account).
+- **`GET /queue/[evaluationId]`** — the transcript only, deliberately without tutor/model/student-profile identity;
+  `403` if it isn't the caller's assignment.
+- **`POST /queue/[evaluationId]/submit`** — body `{ criterionScores: { CRITERION: 1-5, ... }, comments? }`;
+  `overallScore` is the server-computed mean, never trusted from the client.
+- **`GET /agreement`** — research access; quadratic-weighted Cohen's kappa (inter-teacher and judge-vs-teacher) and a
+  Pearson correlation; every figure is `null`, not a fabricated number, with fewer than 2 paired observations.
 
-### `GET /api/dashboard/summary`
-`200` → see `DashboardSummary` in `src/server/services/dashboard/summary.ts`:
-```ts
-{
-  totals: { experiments: number, conversations: number, simulatedLearners: number },
-  averages: { preTestScore, postTestScore, learningImprovementPercent, teachingQualityScore } | null-valued fields,
-  hasData: boolean,              // false when no ExperimentMetrics rows exist yet — UI renders an explicit empty state, never a fake 0
-  tutorComparison: ComparisonRow[],
-  modelComparison: ComparisonRow[],
-  recentExperiments: { id, name, status, projectName, runCount, createdAt }[],  // latest 8
-}
-```
-Note: `conversations` counts only `Conversation` rows with `status: COMPLETED`; `simulatedLearners` counts configured
-`StudentProfile` rows (not conversation participations — see the comment in `summary.ts` if this needs revisiting).
-
-## Added after this document was first written
-
-All authenticated via `requireSession()`/`requireRole()` and erroring through `apiError()` exactly like the routes
-above, unless noted.
-
-- **`PATCH /api/assessment-questions/[id]`** — RESEARCHER/ADMIN. Body `{ explanation: string }`. Updates one
-  question's explanation text only (the bank's options/correctness are seed-controlled, not edited via this route).
-- **`PATCH /api/model-configurations/[id]`** — ADMIN only. Body `{ isActive: boolean }`. Toggles whether a model
-  config is selectable for new experiments/chats.
-- **`GET /api/experiments/[id]/export?format=csv|json`** — RESEARCHER/ADMIN. Streams that experiment's
-  `ExperimentRun` rows joined with `ExperimentMetrics`/tutor/student/model as a real CSV (`Content-Disposition:
-  attachment`) or JSON file — not a placeholder.
-- **Teacher validation** (`src/app/api/teacher-validation/`):
-  - `GET/POST /api/teacher-validation/teachers` — list/create `Teacher` records, optionally linked to a user account.
-  - `POST /api/teacher-validation/assign` — body `{ teacherId, count }`; randomly assigns up to `count` completed,
-    not-yet-assigned conversations to that teacher for blind review.
-  - `GET /api/teacher-validation/queue` — the calling user's own pending/completed assignments (resolved via
-    `Teacher.userId`; 404 if no `Teacher` is linked to the session).
-  - `GET /api/teacher-validation/queue/[evaluationId]` — one assignment's transcript, deliberately excluding
-    tutor/model/student-profile identity (blind review); 403 if it isn't the caller's own assignment.
-  - `POST /api/teacher-validation/queue/[evaluationId]/submit` — body `{ criterionScores: {CRITERION: 1-5, ...},
-    comments? }`; `overallScore` is computed server-side as the mean of the five scores, never trusted from the
-    client.
-  - `GET /api/teacher-validation/agreement` — inter-teacher and judge-vs-teacher quadratic-weighted Cohen's kappa
-    (`src/lib/stats/agreement.ts`); every figure is `null`, not a fabricated number, when fewer than 2 paired
-    observations exist.
-- **`POST /api/tutor-chat`** — any authenticated user. Body `{ tutorKey, history: ChatMessage[], priorState?,
-  modelConfigId? }`. Runs one live tutor turn for the human-facing `/tutors/[key]/chat` sandbox; **stateless on the
-  server** — the client round-trips `history` and the Hybrid tutor's `priorState` on every call, since this chat is
-  deliberately not persisted as a `Conversation`/`ExperimentRun` (that schema is for the automated research
-  pipeline). Picks a default model whose provider actually has an API key configured in this environment (falling
-  back to MOCK) rather than defaulting to whichever `ModelConfiguration` sorts first alphabetically.
+## Research sandbox chat
+**`POST /api/tutor-chat`** — research access (students use `/api/student/chats` instead). Body `{ tutorKey,
+history: ChatMessage[], priorState?, modelConfigId? }`. One stateless tutor turn for the researcher-facing
+`/tutors/[key]/chat` sandbox: the client round-trips the history and the Hybrid tutor's state; nothing is persisted.
 
 Analytics (`/analytics`) and the print-report page (`/reports/[id]/print`) are server components that query Prisma
-directly rather than going through a dedicated API route — see `src/server/services/analytics/compare.ts` and
-`src/server/services/experiments/report.ts`.
+directly — see `src/server/services/analytics/compare.ts` and `src/server/services/experiments/report.ts`.

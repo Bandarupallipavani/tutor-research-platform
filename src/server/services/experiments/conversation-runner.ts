@@ -11,6 +11,8 @@ export interface ConversationRunParams {
   studentProfile: StudentProfile & { studentAgent: StudentAgent };
   modelConfig: ModelConfiguration;
   maxTurnPairs: number;
+  /** Per-question protocol: the student opens by bringing the concept-test item (and their answer) to the tutor. */
+  openingStudentMessage?: string;
   seed?: number;
 }
 
@@ -22,10 +24,9 @@ export interface ConversationRunResult {
 }
 
 /**
- * Runs the tutor/student conversation loop and persists every turn. Each
- * tutor turn and student turn is one LLM call; the loop stops at
- * `maxTurnPairs` exchanges or when the student's message contains an
- * explicit end-of-conversation signal.
+ * Runs the tutor/student conversation loop for exactly `maxTurnPairs`
+ * exchanges and persists every turn. Each tutor turn and student turn is one
+ * LLM call.
  */
 export async function runConversation(params: ConversationRunParams): Promise<ConversationRunResult> {
   const conversation = await prisma.conversation.create({
@@ -35,6 +36,12 @@ export async function runConversation(params: ConversationRunParams): Promise<Co
   let totalUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
   let totalCostUsd = 0;
   let turnIndex = 0;
+
+  if (params.openingStudentMessage) {
+    await prisma.conversationMessage.create({
+      data: { conversationId: conversation.id, role: "STUDENT", content: params.openingStudentMessage, turnIndex: turnIndex++ },
+    });
+  }
 
   for (let pair = 0; pair < params.maxTurnPairs; pair++) {
     const messagesSoFar = await prisma.conversationMessage.findMany({

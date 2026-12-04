@@ -1,8 +1,8 @@
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess } from "@/lib/auth/guard";
 import { getExperimentReport } from "@/server/services/experiments/report";
 
 export default async function ExperimentPrintReportPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireSession();
+  await requireResearchAccess();
   const { id } = await params;
   const report = await getExperimentReport(id);
   const { experiment } = report;

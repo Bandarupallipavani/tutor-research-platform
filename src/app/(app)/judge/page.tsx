@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess } from "@/lib/auth/guard";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { JUDGE_CRITERIA, JUDGE_RUBRIC } from "@/server/services/judge/rubric";
 
 export default async function JudgePage() {
-  await requireSession();
+  await requireResearchAccess();
 
   const evaluations = await prisma.judgeEvaluation.findMany({
     orderBy: { createdAt: "desc" },

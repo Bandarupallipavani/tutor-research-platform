@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess, requireResearcher } from "@/lib/auth/guard";
 import { apiError } from "@/lib/api/handler";
 import { logAudit } from "@/server/services/audit";
 
@@ -12,7 +12,7 @@ const createSchema = z.object({
 
 export async function GET() {
   try {
-    const session = await requireSession();
+    const session = await requireResearchAccess();
     const projects = await prisma.researchProject.findMany({
       where: { ownerId: session.userId },
       orderBy: { createdAt: "desc" },
@@ -26,7 +26,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await requireSession();
+    const session = await requireResearcher();
     const input = createSchema.parse(await req.json());
     const project = await prisma.researchProject.create({
       data: { name: input.name, description: input.description, ownerId: session.userId },

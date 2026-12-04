@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import ReactMarkdown from "react-markdown";
 import { ArrowLeft } from "lucide-react";
 import { prisma } from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess } from "@/lib/auth/guard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PracticeExercise } from "@/components/learning-content/practice-exercise";
@@ -14,7 +14,7 @@ interface Exercise {
 }
 
 export default async function LearningModuleDetailPage({ params }: { params: Promise<{ slug: string }> }) {
-  await requireSession();
+  await requireResearchAccess();
   const { slug } = await params;
   const mod = await prisma.learningModule.findUnique({ where: { slug } });
   if (!mod) notFound();

@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess, requireResearcher } from "@/lib/auth/guard";
 import { apiError } from "@/lib/api/handler";
 import { createExperimentSchema } from "@/lib/validation/experiment";
 import { logAudit } from "@/server/services/audit";
 
 export async function GET() {
   try {
-    await requireSession();
+    await requireResearchAccess();
     const experiments = await prisma.experiment.findMany({
       orderBy: { createdAt: "desc" },
       include: {
@@ -23,7 +23,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await requireSession();
+    const session = await requireResearcher();
     const input = createExperimentSchema.parse(await req.json());
 
     const project = await prisma.researchProject.findUniqueOrThrow({ where: { id: input.projectId } });

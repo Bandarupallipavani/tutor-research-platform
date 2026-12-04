@@ -50,21 +50,29 @@ export default function NewExperimentPage() {
   const [judgeModelId, setJudgeModelId] = useState("");
   const [maxTurnPairs, setMaxTurnPairs] = useState(6);
   const [temperature, setTemperature] = useState(0.7);
+  const [protocol, setProtocol] = useState<"per_question" | "whole_test">("per_question");
+  const [repetitions, setRepetitions] = useState(1);
+  const [questionBankSize, setQuestionBankSize] = useState(0);
+  const [questionLimit, setQuestionLimit] = useState(0);
 
   useEffect(() => {
     async function load() {
-      const [projectsRes, tutorsRes, profilesRes, modelsRes] = await Promise.all([
+      const [projectsRes, tutorsRes, profilesRes, modelsRes, questionsRes] = await Promise.all([
         fetch("/api/research-projects"),
         fetch("/api/tutor-agents"),
         fetch("/api/student-profiles"),
         fetch("/api/model-configurations"),
+        fetch("/api/assessment-questions"),
       ]);
-      const [projectsJson, tutorsJson, profilesJson, modelsJson] = await Promise.all([
+      const [projectsJson, tutorsJson, profilesJson, modelsJson, questionsJson] = await Promise.all([
         projectsRes.json(),
         tutorsRes.json(),
         profilesRes.json(),
         modelsRes.json(),
+        questionsRes.json(),
       ]);
+      setQuestionBankSize(questionsJson.activeCount ?? 0);
+      setQuestionLimit(questionsJson.activeCount ?? 0);
       setProjects(projectsJson.projects ?? []);
       setTutorAgents(tutorsJson.tutorAgents ?? []);
       setStudentProfiles(profilesJson.studentProfiles ?? []);
@@ -125,6 +133,9 @@ export default function NewExperimentPage() {
             maxTurnPairs,
             concurrencyLimit: 3,
             temperature,
+            protocol,
+            repetitions,
+            questionLimit: protocol === "per_question" && questionLimit < questionBankSize ? questionLimit : undefined,
           },
         }),
       });
@@ -140,6 +151,9 @@ export default function NewExperimentPage() {
   }
 
   if (loading) return <p className="text-sm text-muted-foreground">Loading…</p>;
+
+  const totalRuns =
+    selectedTutors.length * selectedProfiles.length * selectedModels.length * (protocol === "per_question" ? questionLimit : 1) * repetitions;
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6">
@@ -239,6 +253,54 @@ export default function NewExperimentPage() {
 
         <Card>
           <CardHeader>
+            <CardTitle>Protocol</CardTitle>
+            <CardDescription>How each simulated student is tested and tutored.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <div role="radiogroup" aria-label="Protocol" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {(
+                [
+                  { value: "per_question", label: "Per question (proposal design)", hint: "For each concept-test item: answer it, talk to the tutor about it, answer it again. One conversation per item." },
+                  { value: "whole_test", label: "Whole test", hint: "Full pretest, one open-ended tutoring conversation, full posttest." },
+                ] as const
+              ).map((p) => (
+                <button
+                  key={p.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={protocol === p.value}
+                  onClick={() => setProtocol(p.value)}
+                  className={`rounded-lg border p-3 text-left ${protocol === p.value ? "border-primary bg-primary/5 ring-1 ring-primary" : "hover:bg-accent"}`}
+                >
+                  <span className="block text-sm font-medium">{p.label}</span>
+                  <span className="text-xs text-muted-foreground">{p.hint}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-4">
+              {protocol === "per_question" && (
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="questionLimit">Concept-test items (of {questionBankSize})</Label>
+                  <Input
+                    id="questionLimit"
+                    type="number"
+                    min={1}
+                    max={questionBankSize || 1}
+                    value={questionLimit}
+                    onChange={(e) => setQuestionLimit(Math.max(1, Math.min(questionBankSize, Number(e.target.value) || 1)))}
+                  />
+                </div>
+              )}
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="repetitions">Repetitions per combination</Label>
+                <Input id="repetitions" type="number" min={1} max={10} value={repetitions} onChange={(e) => setRepetitions(Math.max(1, Math.min(10, Number(e.target.value) || 1)))} />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
             <CardTitle>Run parameters</CardTitle>
           </CardHeader>
           <CardContent className="flex gap-4">
@@ -252,6 +314,13 @@ export default function NewExperimentPage() {
             </div>
           </CardContent>
         </Card>
+
+        <p className="rounded-lg border bg-muted/50 p-3 text-sm" role="status">
+          This creates <strong>{totalRuns.toLocaleString()}</strong> runs ({totalRuns.toLocaleString()} tutoring conversations):{" "}
+          {selectedTutors.length} tutors × {selectedProfiles.length} student profiles × {selectedModels.length} models
+          {protocol === "per_question" ? ` × ${questionLimit} items` : ""} × {repetitions} repetition{repetitions === 1 ? "" : "s"}.
+          {totalRuns >= 100 && " With real providers this has a real API cost — check Settings for which keys are configured."}
+        </p>
 
         <Button type="submit" disabled={submitting} size="lg">
           {submitting ? "Creating…" : "Create experiment"}

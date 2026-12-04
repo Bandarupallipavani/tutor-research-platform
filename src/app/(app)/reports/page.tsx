@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess } from "@/lib/auth/guard";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export default async function ReportsPage() {
-  await requireSession();
+  await requireResearchAccess();
   const experiments = await prisma.experiment.findMany({
     where: { status: { in: ["COMPLETED", "RUNNING"] } },
     include: { project: { select: { name: true } }, _count: { select: { runs: true } } },

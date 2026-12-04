@@ -17,6 +17,18 @@ function hasApiKeyFor(provider: string): boolean {
   return true;
 }
 
+const LETTERS = ["A", "B", "C", "D", "E", "F"];
+
+/**
+ * The student's first message in a per-question conversation: the item as they saw it on the pretest plus the
+ * answer they chose. Correctness is never included — neither the student nor the tutor is told the answer key.
+ */
+export function openingMessageFor(question: { text: string; options: { text: string }[] }, selectedLetter: string | null): string {
+  const options = question.options.map((o, i) => `${LETTERS[i]}. ${o.text}`).join("\n");
+  const choice = selectedLetter ? `I picked ${selectedLetter}, but I'm not sure that's right.` : "I wasn't sure what to pick.";
+  return `I'm working on this practice question about recursion:\n\n${question.text}\n${options}\n\n${choice} Can you help me understand it?`;
+}
+
 async function log(runId: string, level: "info" | "warn" | "error", message: string, metadata?: Record<string, unknown>) {
   await prisma.experimentRunLog.create({
     data: { runId, level, message, metadata: metadata as Prisma.InputJsonValue | undefined },
@@ -40,10 +52,13 @@ export async function executeExperimentRun(runId: string): Promise<void> {
       promptVersion: true,
       studentProfile: { include: { studentAgent: true } },
       modelConfig: true,
+      question: { include: { options: { orderBy: { order: "asc" } } } },
     },
   });
 
   const config = run.experiment.config as unknown as ExperimentConfig;
+  // Per-question protocol is decided by the run itself (it was expanded with a question), not re-read from config.
+  const questionIds = run.questionId ? [run.questionId] : undefined;
   let totalUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
   let totalCostUsd = 0;
 
@@ -67,6 +82,7 @@ export async function executeExperimentRun(runId: string): Promise<void> {
       phase: "PRE",
       studentSystemPrompt: run.studentProfile.systemPrompt,
       modelConfig: run.modelConfig,
+      questionIds,
       seed: run.seed ?? undefined,
     });
     totalUsage = addUsage(totalUsage, pre.usage);
@@ -82,6 +98,7 @@ export async function executeExperimentRun(runId: string): Promise<void> {
       studentProfile: run.studentProfile,
       modelConfig: run.modelConfig,
       maxTurnPairs: config.maxTurnPairs ?? 6,
+      openingStudentMessage: run.question ? openingMessageFor(run.question, pre.responses[0]?.selectedLetter ?? null) : undefined,
       seed: run.seed ?? undefined,
     });
     totalUsage = addUsage(totalUsage, conversation.totalUsage);
@@ -96,6 +113,7 @@ export async function executeExperimentRun(runId: string): Promise<void> {
       studentSystemPrompt: run.studentProfile.systemPrompt,
       modelConfig: run.modelConfig,
       conversationTranscript: conversation.transcriptText,
+      questionIds,
       seed: run.seed ?? undefined,
     });
     totalUsage = addUsage(totalUsage, post.usage);

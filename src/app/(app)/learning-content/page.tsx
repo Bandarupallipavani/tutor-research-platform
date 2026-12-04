@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guard";
+import { requireResearchAccess } from "@/lib/auth/guard";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
 export default async function LearningContentPage() {
-  await requireSession();
+  await requireResearchAccess();
   const modules = await prisma.learningModule.findMany({ orderBy: { order: "asc" } });
 
   return (
