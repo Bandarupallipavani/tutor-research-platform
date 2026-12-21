@@ -28,7 +28,16 @@ function adminPassword() {
 async function seedUsers() {
   const email = "admin@tutor-research.local";
   const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) return existing;
+  if (existing) {
+    // Optional recovery: when ADMIN_PASSWORD_RESET is set, the existing admin's password is replaced with it on
+    // every start. Remove the variable once you have signed in.
+    const reset = process.env.ADMIN_PASSWORD_RESET?.trim();
+    if (reset) {
+      console.log("  ADMIN_PASSWORD_RESET set; resetting the admin password.");
+      return prisma.user.update({ where: { email }, data: { passwordHash: await hashPassword(reset) } });
+    }
+    return existing;
+  }
   return prisma.user.create({
     data: {
       email,
