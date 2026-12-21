@@ -49,8 +49,63 @@ NODE_ENV                 development | production
 Without `OPENAI_API_KEY`, students still get voice-out: the browser's built-in speech synthesis reads summaries
 aloud, and summaries come from a deterministic extractive fallback instead of a model.
 
-The seeded admin account is `admin@tutor-research.local` / `ChangeMe123!` (see `prisma/seed.ts`) — rotate this
-password immediately in any shared environment; there is currently no forced-password-change flow.
+The seeded admin account is `admin@tutor-research.local`. In development its password is `ChangeMe123!` unless
+`ADMIN_PASSWORD` is set; in production `ADMIN_PASSWORD` is required (see `prisma/seed.ts`). There is currently no
+forced-password-change flow.
+
+## Railway (hosted demo)
+
+The app needs an always-on server: experiment batches keep running in the background after
+`POST /api/experiments/[id]/run` returns, so serverless hosts that stop a function after its response (Vercel, Netlify)
+would leave runs stuck. GitHub Pages can't run it at all, because it serves only static files. Railway runs the
+repo's `Dockerfile` as a long-lived container, and `railway.json` tells it to.
+
+Every container start runs `scripts/start.sh`: `prisma migrate deploy`, then the seed, then the server. The seed is
+idempotent, so redeploys never duplicate content or reset passwords.
+
+### First deploy
+
+1. **Create the project:** railway.com → **New Project** → **Deploy from GitHub repo** → pick this repository.
+2. **Add the database:** in the project, **+ New** → **Database** → **PostgreSQL**.
+3. **Set variables** on the app service (**Variables** tab):
+
+   | Variable | Value |
+   |---|---|
+   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (a reference to the database service) |
+   | `AUTH_SECRET` | a new long random string, e.g. the output of `openssl rand -hex 32`. Don't reuse your local one. |
+   | `ADMIN_PASSWORD` | a strong password for `admin@tutor-research.local`. Required: the first deploy fails without it. |
+   | `DEMO_PASSWORD` | optional; creates the three demo accounts below |
+   | `GROQ_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_GEMINI_API_KEY` | optional; without them the tutor uses mock responses |
+
+4. **Deploy.** Watch the deploy logs for `Seed complete.`, then for the Next.js server starting.
+5. **Generate a temporary URL** (**Settings → Networking → Generate Domain**) and sign in once to check.
+
+### Custom domain (`demo.<your-domain>`)
+
+1. App service → **Settings → Networking → Custom Domain** → enter `demo.<your-domain>`.
+2. Railway shows a **CNAME** record (and sometimes a TXT record for verification). Add the record(s) at your domain's
+   DNS provider: host `demo`, value as shown.
+3. When the DNS record takes effect, Railway issues the HTTPS certificate automatically. If your DNS is on Cloudflare,
+   set the record to **DNS only** (grey cloud) until the certificate is issued.
+
+### What data the deployed database holds
+
+A new Railway database contains only what the seed adds:
+
+- reference content: 3 tutor agents, 3 simulated-student profiles, 4 model configurations, 20 lessons and 20 quiz
+  questions;
+- the admin account;
+- with `DEMO_PASSWORD` set, three demo accounts:
+
+  | Account | Role | Lands on |
+  |---|---|---|
+  | `student@demo.tutor-research.local` | Student | `/learn` |
+  | `researcher@demo.tutor-research.local` | Researcher | `/dashboard` |
+  | `teacher@demo.tutor-research.local` | Teacher (with linked reviewer record) | teacher validation |
+
+No experiments, conversations, chats or quiz attempts are created, and nothing from a local database is uploaded.
+Dashboards start empty and fill as the demo is used. To start over before a demo, delete and re-add the Postgres
+service (or drop its tables) and redeploy.
 
 ## Docker (production-style)
 
@@ -80,25 +135,20 @@ docker compose up -d db --build   # or: docker compose up --build   (brings up d
 1. **`deps`** — `npm ci` against `package.json`/`package-lock.json` only, for layer caching.
 2. **`builder`** — copies the full source, runs `npx prisma generate` (the Prisma client must be generated against
    the schema before `next build`, since server code imports `@prisma/client`), then `npm run build`.
-3. **`runner`** — copies only `.next/standalone` + `.next/static` + `public` + the generated Prisma client
-   (`node_modules/.prisma`) + `prisma/` (for `prisma migrate deploy` if run inside the container), runs as a
-   non-root `nextjs` user, `CMD ["node", "server.js"]`.
+3. **`runner`** — copies `.next/standalone` + `.next/static` + `public`, plus the full `node_modules` (for the Prisma
+   CLI and `tsx`), `prisma/`, `src/` and `scripts/` so the container can migrate and seed its own database. Runs as a
+   non-root `nextjs` user, with `HOSTNAME=0.0.0.0` so the server listens on all interfaces, and
+   `CMD ["sh", "scripts/start.sh"]`.
 
-This relies on `next.config.ts`'s `output: "standalone"`, which makes `next build` emit a self-contained
-`server.js` with only the dependencies actually used — the runner stage never needs a full `npm install`.
+`next.config.ts`'s `output: "standalone"` makes `next build` emit a self-contained `server.js`. `.dockerignore` keeps
+the host's `node_modules`, `.next` and `.env` files out of the build context.
 
-### Running migrations against a Dockerized Postgres
+### Migrations and seeding
 
-The `app` image doesn't run migrations automatically on start. Either run them from the host against the exposed
-port before/after bringing `app` up:
-
-```bash
-DATABASE_URL=postgresql://tutor:tutor@localhost:55432/tutor_research?schema=public npx prisma migrate deploy
-DATABASE_URL=postgresql://tutor:tutor@localhost:55432/tutor_research?schema=public npx tsx prisma/seed.ts
-```
-
-or `docker compose exec app npx prisma migrate deploy` once the `app` container is up (it has `prisma/` and the
-generated client, and reaches `db` by service name on the Docker network).
+`scripts/start.sh` runs `prisma migrate deploy` and the seed on every container start, then starts the server.
+Both are safe to repeat. In production (`NODE_ENV=production`, which the image sets) the seed refuses to create the
+admin account unless `ADMIN_PASSWORD` is set, so export it before the first `docker compose up`. Set
+`SKIP_DB_SETUP=true` to start the server without touching the database.
 
 ## Environment-based configuration
 

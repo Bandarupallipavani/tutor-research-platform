@@ -32,6 +32,8 @@ services:
       GOOGLE_GEMINI_API_KEY: ${GOOGLE_GEMINI_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       LLM_FORCE_MOCK: ${LLM_FORCE_MOCK:-false}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
       NODE_ENV: production
       PORT: "3000"
     ports:

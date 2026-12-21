@@ -9,6 +9,22 @@ import { balancedOptionOrder } from "../src/lib/assessment/balance";
 
 const prisma = new PrismaClient();
 
+const DEV_ADMIN_PASSWORD = "ChangeMe123!";
+
+/**
+ * In production the admin password must come from ADMIN_PASSWORD: the development default is published in the
+ * README, so a deployed site must never be created with it. Only consulted when the admin is first created: the app
+ * has no password-change screen, so changing ADMIN_PASSWORD later does not change an existing admin's password.
+ */
+function adminPassword() {
+  const fromEnv = process.env.ADMIN_PASSWORD?.trim();
+  if (fromEnv) return fromEnv;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("ADMIN_PASSWORD must be set to create the admin account in production.");
+  }
+  return DEV_ADMIN_PASSWORD;
+}
+
 async function seedUsers() {
   const email = "admin@tutor-research.local";
   const existing = await prisma.user.findUnique({ where: { email } });
@@ -18,9 +34,40 @@ async function seedUsers() {
       email,
       name: "Platform Admin",
       role: "ADMIN",
-      passwordHash: await hashPassword("ChangeMe123!"),
+      passwordHash: await hashPassword(adminPassword()),
     },
   });
+}
+
+/**
+ * Optional demo accounts, one per audience, so a prototype demo can sign straight in. Created only when
+ * DEMO_PASSWORD is set, and never overwritten: an account that already exists keeps its password and data.
+ */
+async function seedDemoUsers() {
+  const password = process.env.DEMO_PASSWORD?.trim();
+  if (!password) {
+    console.log("  DEMO_PASSWORD not set; skipping demo accounts.");
+    return;
+  }
+  const accounts = [
+    { email: "student@demo.tutor-research.local", name: "Demo Student", role: "STUDENT" as const },
+    { email: "researcher@demo.tutor-research.local", name: "Demo Researcher", role: "RESEARCHER" as const },
+    { email: "teacher@demo.tutor-research.local", name: "Demo Teacher", role: "TEACHER" as const },
+  ];
+  const passwordHash = await hashPassword(password);
+  for (const a of accounts) {
+    const user =
+      (await prisma.user.findUnique({ where: { email: a.email } })) ??
+      (await prisma.user.create({ data: { ...a, passwordHash } }));
+    // The teacher review queue finds work through the Teacher record linked to the signed-in user.
+    if (a.role === "TEACHER") {
+      await prisma.teacher.upsert({
+        where: { email: a.email },
+        update: {},
+        create: { name: a.name, email: a.email, userId: user.id },
+      });
+    }
+  }
 }
 
 async function seedTutorAgents() {
@@ -191,6 +238,8 @@ async function balanceCorrectAnswerPositions() {
 async function main() {
   console.log("Seeding admin user...");
   await seedUsers();
+  console.log("Seeding demo accounts...");
+  await seedDemoUsers();
   console.log("Seeding tutor agents + prompt versions...");
   await seedTutorAgents();
   console.log("Seeding student agents + profiles...");
