@@ -34,6 +34,8 @@ services:
       LLM_FORCE_MOCK: ${LLM_FORCE_MOCK:-false}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      SIGNUP_CODE: ${SIGNUP_CODE:-}
+      STUDENT_DAILY_AI_LIMIT: ${STUDENT_DAILY_AI_LIMIT:-}
       NODE_ENV: production
       PORT: "3000"
     ports:

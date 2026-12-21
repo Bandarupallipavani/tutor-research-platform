@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { TUTOR_STYLES } from "@/lib/student/tutor-styles";
 import type { Preferences } from "@/lib/validation/student";
+import { ChangePasswordCard } from "@/components/account/change-password-card";
 import { usePreferences } from "@/components/student/preferences-provider";
 import { useSpeech } from "@/components/student/speech-provider";
 
@@ -218,6 +219,8 @@ export default function StudentSettingsPage() {
           </Button>
         )}
       </div>
+
+      <ChangePasswordCard />
     </div>
   );
 }

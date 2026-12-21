@@ -20,13 +20,14 @@ enum UserRole {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  passwordHash String
-  name         String
-  role         UserRole @default(STUDENT)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                String    @id @default(cuid())
+  email             String    @unique
+  passwordHash      String
+  name              String
+  role              UserRole  @default(STUDENT)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  passwordChangedAt DateTime? // sessions issued before this are no longer valid
 
   researchProjects ResearchProject[]
   experiments      Experiment[]
@@ -35,6 +36,7 @@ model User {
   studentChats     StudentChat[]
   quizAttempts     StudentQuizAttempt[]
   preference       StudentPreference?
+  aiUsage          StudentAiUsage[]
 
   @@index([role])
 }
@@ -106,6 +108,17 @@ model StudentQuizAnswer {
 
   @@unique([attemptId, questionId])
   @@index([attemptId])
+}
+
+/// How much AI a student used per UTC day, for the daily limit.
+model StudentAiUsage {
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day    String // YYYY-MM-DD
+  kind   String // message | voice
+  count  Int    @default(0)
+
+  @@id([userId, day, kind])
 }
 
 model StudentPreference {

@@ -14,8 +14,8 @@ const DEV_ADMIN_PASSWORD = "ChangeMe123!";
 
 /**
  * In production the admin password must come from ADMIN_PASSWORD: the development default is published in the
- * README, so a deployed site must never be created with it. Only consulted when the admin is first created: the app
- * has no password-change screen, so changing ADMIN_PASSWORD later does not change an existing admin's password.
+ * README, so a deployed site must never be created with it. Only consulted when the admin is first created; after
+ * that, change the password in Settings.
  */
 function adminPassword() {
   const fromEnv = process.env.ADMIN_PASSWORD?.trim();
@@ -35,7 +35,7 @@ async function seedUsers() {
     const reset = process.env.ADMIN_PASSWORD_RESET?.trim();
     if (reset) {
       console.log("  ADMIN_PASSWORD_RESET set; resetting the admin password.");
-      return prisma.user.update({ where: { email }, data: { passwordHash: await hashPassword(reset) } });
+      return prisma.user.update({ where: { email }, data: { passwordHash: await hashPassword(reset), passwordChangedAt: new Date() } });
     }
     return existing;
   }

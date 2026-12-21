@@ -1,3 +1,4 @@
+import { ChangePasswordCard } from "@/components/account/change-password-card";
 import { prisma } from "@/lib/db/prisma";
 import { requireResearchAccess } from "@/lib/auth/guard";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -46,6 +47,8 @@ export default async function SettingsPage() {
           </p>
         </CardContent>
       </Card>
+
+      <ChangePasswordCard />
 
       <Card>
         <CardHeader>

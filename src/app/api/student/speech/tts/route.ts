@@ -3,6 +3,7 @@ import { requireSession } from "@/lib/auth/guard";
 import { apiError } from "@/lib/api/handler";
 import { enforceRateLimit } from "@/lib/api/rate-limit";
 import { ttsSchema } from "@/lib/validation/student";
+import { withDailyAiLimit } from "@/server/services/student/ai-usage";
 import { serverTtsAvailable, synthesizeSpeech } from "@/lib/ai/tts";
 
 /** Tells the client whether to request server audio or use the browser's built-in voice. */
@@ -15,6 +16,7 @@ export async function GET() {
   }
 }
 
+/** Over the daily limit this returns 429, and the browser reads with its own voice instead. */
 export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
@@ -23,7 +25,7 @@ export async function POST(req: NextRequest) {
     }
     const { text } = ttsSchema.parse(await req.json());
     enforceRateLimit(`student-tts:${session.userId}`, 30, 60_000);
-    const audio = await synthesizeSpeech(text);
+    const audio = await withDailyAiLimit(session, "voice", () => synthesizeSpeech(text));
     return new NextResponse(audio, { headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store" } });
   } catch (error) {
     return apiError(error);

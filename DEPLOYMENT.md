@@ -50,8 +50,8 @@ Without `OPENAI_API_KEY`, students still get voice-out: the browser's built-in s
 aloud, and summaries come from a deterministic extractive fallback instead of a model.
 
 The seeded admin account is `admin@tutor-research.local`. In development its password is `ChangeMe123!` unless
-`ADMIN_PASSWORD` is set; in production `ADMIN_PASSWORD` is required (see `prisma/seed.ts`). There is currently no
-forced-password-change flow.
+`ADMIN_PASSWORD` is set; in production `ADMIN_PASSWORD` is required (see `prisma/seed.ts`). Change it later in **Settings →
+Password**.
 
 ## Railway (hosted demo)
 
@@ -75,6 +75,8 @@ idempotent, so redeploys never duplicate content or reset passwords.
    | `AUTH_SECRET` | a new long random string, e.g. the output of `openssl rand -hex 32`. Don't reuse your local one. |
    | `ADMIN_PASSWORD` | a strong password for `admin@tutor-research.local`. Required: the first deploy fails without it. |
    | `DEMO_PASSWORD` | optional; creates the three demo accounts below |
+   | `SIGNUP_CODE` | recommended; only people who know this code can register. Without it, anyone can. |
+   | `STUDENT_DAILY_AI_LIMIT` | optional; tutor messages per student per day (default 50, resets at midnight UTC). Staff aren't limited. |
    | `GROQ_API_KEY` / `OPENAI_API_KEY` / `GOOGLE_GEMINI_API_KEY` | optional; without them the tutor uses mock responses |
 
 4. **Deploy.** Watch the deploy logs for `Seed complete.`, then for the Next.js server starting.

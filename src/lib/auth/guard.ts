@@ -2,6 +2,7 @@ import "server-only";
 import type { UserRole } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { getSession, SessionPayload } from "./session";
+import { issuedBeforePasswordChange } from "./session-validity";
 
 export class AuthError extends Error {
   constructor(message: string, public readonly status: number) {
@@ -20,9 +21,9 @@ export async function getCurrentUser(): Promise<SessionPayload | null> {
   if (!session) return null;
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
-    select: { id: true, email: true, name: true, role: true },
+    select: { id: true, email: true, name: true, role: true, passwordChangedAt: true },
   });
-  if (!user) return null;
+  if (!user || issuedBeforePasswordChange(session.issuedAt, user.passwordChangedAt)) return null;
   return { userId: user.id, email: user.email, name: user.name, role: user.role };
 }
 

@@ -136,6 +136,9 @@ Open **Settings** and press **Save settings** when done.
 - **Voice** — choose any voice your device has. **Test voice** previews your current choices before saving.
 - **Text size** — Normal, Large or Extra large (up to 125%), for the whole student app.
 - **Daily goal** and your **default teaching style** for new chats.
+- **Password** — change your password. This signs you out on your other devices.
+
+There is a daily limit on tutor messages (normally 50). Lessons and quizzes stay open after you reach it.
 
 The app also works with a keyboard alone and with screen readers: new tutor replies are announced, every chart has a
 readable data table behind it, a "Skip to content" link appears on the first Tab press, and charts don't animate.
@@ -220,6 +223,12 @@ since that fix.) The questions have not yet been reviewed by faculty and should 
 Everyone who signs up starts as a **Student**. In **Settings → Users & roles**, change a person's role — for example
 make your co-researchers **Researcher** and your faculty reviewers **Teacher**. The change applies on their next page
 load; they don't need to sign in again. You can't change your own role.
+
+### Sign-up code and daily AI limit
+
+Set `SIGNUP_CODE` in the server's environment so that only people with the code can register, and change it to stop new
+sign-ups. `STUDENT_DAILY_AI_LIMIT` sets how many tutor messages each student can send per day. Restart after changing
+either. Everyone can change their own password in **Settings**; the shared demo accounts can't.
 
 ### Connecting real AI models
 

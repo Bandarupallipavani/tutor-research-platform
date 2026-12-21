@@ -18,15 +18,20 @@ function secretKey() {
   return new TextEncoder().encode(getAuthSecret());
 }
 
-export async function createSessionToken(payload: SessionPayload): Promise<string> {
-  return new SignJWT({ ...payload })
+/** A session read back from its cookie, with the time it was issued (seconds). */
+export interface IssuedSession extends SessionPayload {
+  issuedAt: number;
+}
+
+export async function createSessionToken({ userId, email, name, role }: SessionPayload): Promise<string> {
+  return new SignJWT({ userId, email, name, role })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${SESSION_TTL_SECONDS}s`)
     .sign(secretKey());
 }
 
-export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
+export async function verifySessionToken(token: string): Promise<IssuedSession | null> {
   try {
     const { payload } = await jwtVerify(token, secretKey());
     if (
@@ -40,6 +45,7 @@ export async function verifySessionToken(token: string): Promise<SessionPayload 
         email: payload.email,
         name: payload.name,
         role: payload.role as UserRole,
+        issuedAt: payload.iat ?? 0,
       };
     }
     return null;
@@ -65,7 +71,7 @@ export async function clearSessionCookie() {
   store.delete(SESSION_COOKIE);
 }
 
-export async function getSession(): Promise<SessionPayload | null> {
+export async function getSession(): Promise<IssuedSession | null> {
   const store = await cookies();
   const token = store.get(SESSION_COOKIE)?.value;
   if (!token) return null;

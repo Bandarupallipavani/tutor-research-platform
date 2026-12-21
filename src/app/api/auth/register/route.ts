@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { registerSchema } from "@/lib/validation/auth";
+import { registerFormSchema } from "@/lib/validation/auth";
 import { hashPassword } from "@/lib/auth/password";
+import { signupCodeAccepted } from "@/lib/auth/signup-code";
 import { setSessionCookie } from "@/lib/auth/session";
 import { apiError } from "@/lib/api/handler";
 import { checkRateLimit } from "@/lib/api/rate-limit";
@@ -16,7 +17,11 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const input = registerSchema.parse(body);
+    const input = registerFormSchema.parse(body);
+    // Checked first, so without the code nobody can find out which emails have accounts.
+    if (!signupCodeAccepted(input.signupCode)) {
+      return NextResponse.json({ error: "That sign-up code isn't right. Ask your teacher for the current code." }, { status: 403 });
+    }
 
     const existing = await prisma.user.findUnique({ where: { email: input.email } });
     if (existing) {

@@ -26,7 +26,8 @@ or run experiments.
 
 ### `POST /api/auth/register`
 No auth. Rate-limited: 5 requests/min per IP. Body: `{ name: string (2-100), email: string, password: string (min 8) }`
-(`registerSchema`).
+(`registerFormSchema`), plus `signupCode` when the `SIGNUP_CODE` variable is set.
+- `403` if the sign-up code is missing or wrong.
 - `409` if the email is already registered.
 - `200` → `{ user: { id, name, email, role } }` and sets the `tutor_session` HttpOnly cookie. **Every new account is a
   `STUDENT`.** Researchers, teachers and admins are promoted by an admin (`PATCH /api/users/[id]`).
@@ -37,11 +38,16 @@ No auth. Rate-limited: 10 requests/min per IP. Body: `{ email, password }`.
 - `200` → `{ user: { id, name, email, role } }`, sets the cookie. The login page sends `STUDENT` to `/learn` and every
   other role to `/dashboard` (unless a `?next=` path was given).
 
+### `POST /api/auth/password`
+Any signed-in user. Rate-limited: 5 requests/min per user. Body: `{ currentPassword, newPassword (8-72) }`.
+- `400` if the current password is wrong; `403` for the shared demo accounts.
+- `200` → `{ ok: true }`. Renews this session; the user's other sessions stop working.
+
 ### `POST /api/auth/logout`
 Clears the cookie; logs `USER_LOGOUT` if a session existed. `200` → `{ ok: true }`.
 
 ### `GET /api/auth/session`
-`200` → `{ session: { userId, email, name, role } | null }` (decoded from the cookie).
+`200` → `{ session: { userId, email, name, role } | null }` (checked against the database).
 
 ## Users — `src/app/api/users/[id]/route.ts`
 

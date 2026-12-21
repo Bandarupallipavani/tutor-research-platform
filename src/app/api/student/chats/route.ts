@@ -3,6 +3,7 @@ import { requireSession } from "@/lib/auth/guard";
 import { apiError } from "@/lib/api/handler";
 import { enforceRateLimit } from "@/lib/api/rate-limit";
 import { createChatSchema } from "@/lib/validation/student";
+import { withDailyAiLimit } from "@/server/services/student/ai-usage";
 import { createChat, listChats, sendStudentMessage } from "@/server/services/student/chat";
 
 export async function GET() {
@@ -19,12 +20,14 @@ export async function POST(req: NextRequest) {
   try {
     const session = await requireSession();
     const input = createChatSchema.parse(await req.json());
-    const chat = await createChat(session.userId, { tutorKey: input.tutorKey, topicSlug: input.topicSlug });
+    const { message } = input;
+    const create = () => createChat(session.userId, { tutorKey: input.tutorKey, topicSlug: input.topicSlug });
 
-    if (!input.message) return NextResponse.json({ chat, messages: [] });
+    if (!message) return NextResponse.json({ chat: await create(), messages: [] });
 
     enforceRateLimit(`student-chat:${session.userId}`, 20, 60_000);
-    const sent = await sendStudentMessage(session.userId, chat.id, input.message);
+    // The chat is created inside the limit, so reaching it doesn't leave empty chats behind.
+    const sent = await withDailyAiLimit(session, "message", async () => sendStudentMessage(session.userId, (await create()).id, message));
     return NextResponse.json({ chat: sent.chat, messages: [sent.userMessage, sent.assistantMessage] });
   } catch (error) {
     return apiError(error);

@@ -48,6 +48,9 @@ sent to the browser.
 answered twice), `selectedOptionId`, `isCorrect`, `timeSpentSec` (measured in the browser, clamped to 0–3600),
 `answeredAt`.
 
+**`StudentAiUsage`** — AI requests per student, UTC `day` and `kind` (`message | voice`), for the daily limit. Kept apart
+from saved messages so that deleting a chat doesn't restore the allowance.
+
 **`StudentPreference`** (1:1 with `User`) — `autoVoice`, `voiceMode` (`summary | full`), `speechRate`, `voiceName`
 (a browser voice), `textSize` (`normal | large | xlarge`), `dailyGoal`, `preferredTutor`. A student with no row gets
 the defaults in `src/server/services/student/preferences.ts`.
