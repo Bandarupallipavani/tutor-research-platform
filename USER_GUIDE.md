@@ -159,6 +159,22 @@ Dark mode is the sun/moon button at the top.
    shows live counts of completed, failed, pending and running runs, and lists the first 300 runs; failed runs can be
    retried one by one.
 
+### Starter experiments: improving the tutor
+
+The project **Improving tutor performance** holds four small draft experiments. Each changes one thing from the baseline:
+
+| Experiment | What changes | Runs |
+|---|---|---|
+| 1. Baseline | Nothing: Hybrid tutor, 3 exchanges, temperature 0.7 | 6 |
+| 2. Longer conversations | 6 exchanges | 6 |
+| 3. More focused answers | Temperature 0.2 | 6 |
+| 4. Other teaching styles | Socratic and Direct-Answer tutors | 12 |
+
+Open each one, click **Expand into runs**, then **Run experiment**. Compare **Learning gain** and **Teaching quality** in
+the Experiments list. **⚠ mock data** means the numbers are placeholders. The samples are small, so treat a difference as
+a hint, then repeat the promising change with more questions and repetitions. Drafts use the first provider with an API
+key; after adding a key, restart the app *before* expanding them.
+
 If a run shows **⚠ mock fallback** next to its model, that provider's API key isn't configured: the run actually used
 the MOCK provider and is **not** real research data.
 

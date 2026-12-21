@@ -5,6 +5,7 @@ import { SOCRATIC_POLICY_PROMPT, DIRECT_POLICY_PROMPT, HYBRID_POLICY_PROMPT } fr
 import { BEGINNER_STUDENT_PROMPT, INTERMEDIATE_STUDENT_PROMPT, MISCONCEPTION_STUDENT_PROMPT } from "../src/server/services/students/prompts";
 import { learningModules } from "./seed-data/learning-modules";
 import { assessmentQuestions } from "./seed-data/assessment-questions";
+import { STARTER_PROJECT, STARTER_STUDENT_KEYS, starterExperiments } from "./seed-data/starter-experiments";
 import { balancedOptionOrder } from "../src/lib/assessment/balance";
 
 const prisma = new PrismaClient();
@@ -250,9 +251,44 @@ async function balanceCorrectAnswerPositions() {
   if (changed) console.log(`  Rebalanced correct-answer positions on ${changed} question(s).`);
 }
 
+/** Same preference order as pickDefaultModelConfig: a provider that has an API key, otherwise MOCK. */
+async function starterModelId() {
+  const provider = process.env.OPENAI_API_KEY ? "OPENAI" : process.env.GOOGLE_GEMINI_API_KEY ? "GEMINI" : process.env.GROQ_API_KEY ? "GROQ" : "MOCK";
+  const model =
+    (await prisma.modelConfiguration.findFirst({ where: { provider, isActive: true } })) ??
+    (await prisma.modelConfiguration.findFirstOrThrow({ where: { provider: "MOCK" } }));
+  return model.id;
+}
+
+/**
+ * Draft experiments to run and compare. Created once. Until an experiment is expanded into runs, each start also
+ * updates its model, so adding an API key later moves it off MOCK. Experiments with runs are never changed.
+ */
+async function seedStarterExperiments(ownerId: string) {
+  const project =
+    (await prisma.researchProject.findFirst({ where: { name: STARTER_PROJECT.name, ownerId } })) ??
+    (await prisma.researchProject.create({ data: { ...STARTER_PROJECT, ownerId } }));
+  const profiles = await prisma.studentProfile.findMany({ where: { studentAgent: { key: { in: STARTER_STUDENT_KEYS } } }, select: { id: true } });
+  const modelId = await starterModelId();
+
+  // Created last to first: the experiments page lists the newest at the top, which puts the baseline first.
+  for (const e of [...starterExperiments].reverse()) {
+    const config = { ...e.config, studentProfileIds: profiles.map((p) => p.id), modelConfigIds: [modelId], judgeModelConfigId: modelId };
+    const existing = await prisma.experiment.findFirst({
+      where: { projectId: project.id, name: e.name },
+      select: { id: true, _count: { select: { runs: true } } },
+    });
+    if (!existing) {
+      await prisma.experiment.create({ data: { projectId: project.id, name: e.name, description: e.description, config, createdById: ownerId } });
+    } else if (existing._count.runs === 0) {
+      await prisma.experiment.update({ where: { id: existing.id }, data: { config } });
+    }
+  }
+}
+
 async function main() {
   console.log("Seeding admin user...");
-  await seedUsers();
+  const admin = await seedUsers();
   console.log("Seeding demo accounts...");
   await seedDemoUsers();
   console.log("Seeding tutor agents + prompt versions...");
@@ -266,6 +302,8 @@ async function main() {
   console.log("Seeding assessment questions...");
   await seedAssessmentQuestions();
   await balanceCorrectAnswerPositions();
+  console.log("Seeding starter experiments...");
+  await seedStarterExperiments(admin.id);
   console.log("Seed complete.");
 }
 

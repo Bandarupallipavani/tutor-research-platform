@@ -62,11 +62,11 @@ export async function executeExperimentRun(runId: string): Promise<void> {
   let totalUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
   let totalCostUsd = 0;
 
-  if (!forceMock() && run.modelConfig.provider !== "MOCK" && !hasApiKeyFor(run.modelConfig.provider)) {
+  if (run.modelConfig.provider !== "MOCK" && (forceMock() || !hasApiKeyFor(run.modelConfig.provider))) {
     await log(
       runId,
       "warn",
-      `ModelConfiguration "${run.modelConfig.displayName}" (${run.modelConfig.provider}) has no API key configured — this run will actually execute on the MOCK provider, not ${run.modelConfig.provider}. Its results are not valid research data.`
+      `ModelConfiguration "${run.modelConfig.displayName}" (${run.modelConfig.provider}) ${forceMock() ? "is overridden by LLM_FORCE_MOCK" : "has no API key configured"} — this run will actually execute on the MOCK provider, not ${run.modelConfig.provider}. Its results are not valid research data.`
     );
   }
 
@@ -96,7 +96,8 @@ export async function executeExperimentRun(runId: string): Promise<void> {
       tutorAgent: run.tutorAgent,
       promptVersion: run.promptVersion,
       studentProfile: run.studentProfile,
-      modelConfig: run.modelConfig,
+      // The experiment's temperature applies to the conversation; tests and the judge use their own fixed values.
+      modelConfig: { ...run.modelConfig, temperature: run.temperature },
       maxTurnPairs: config.maxTurnPairs ?? 6,
       openingStudentMessage: run.question ? openingMessageFor(run.question, pre.responses[0]?.selectedLetter ?? null) : undefined,
       seed: run.seed ?? undefined,
