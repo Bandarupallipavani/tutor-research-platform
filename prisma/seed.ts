@@ -170,7 +170,7 @@ async function seedStudentAgents() {
 async function seedModelConfigurations() {
   const configs = [
     { provider: "OPENAI" as const, modelName: "gpt-4o-mini", displayName: "GPT-4o mini", costPerInputToken: 0.00000015, costPerOutputToken: 0.0000006 },
-    { provider: "GEMINI" as const, modelName: "gemini-1.5-flash", displayName: "Gemini 1.5 Flash", costPerInputToken: 0.000000075, costPerOutputToken: 0.0000003 },
+    { provider: "GEMINI" as const, modelName: "gemini-2.5-flash", displayName: "Gemini 2.5 Flash", costPerInputToken: 0.0000003, costPerOutputToken: 0.0000025 },
     { provider: "GROQ" as const, modelName: "llama-3.3-70b-versatile", displayName: "Llama 3.3 70B (Groq)", costPerInputToken: 0.00000059, costPerOutputToken: 0.00000079 },
     { provider: "MOCK" as const, modelName: "mock-deterministic", displayName: "Mock (dev/test, no API key required)", costPerInputToken: 0, costPerOutputToken: 0 },
   ];
@@ -182,6 +182,12 @@ async function seedModelConfigurations() {
       create: { ...c, temperature: 0.7, maxTokens: 1024, isActive: true },
     });
   }
+
+  // Google retired gemini-1.5-flash (404 from the API); stop selecting it.
+  await prisma.modelConfiguration.updateMany({
+    where: { provider: "GEMINI", modelName: "gemini-1.5-flash" },
+    data: { isActive: false },
+  });
 }
 
 async function seedLearningModules() {
