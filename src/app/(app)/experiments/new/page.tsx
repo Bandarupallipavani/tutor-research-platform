@@ -213,6 +213,12 @@ export default function NewExperimentPage() {
         <Card>
           <CardHeader>
             <CardTitle>Simulated student profiles</CardTitle>
+            <CardDescription>
+              AI students who are taught and tested in this experiment.{" "}
+              <a href="/simulated-learners" target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                See what each one is like (opens a new tab)
+              </a>
+            </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
             {studentProfiles.map((p) => (

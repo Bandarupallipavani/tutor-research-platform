@@ -50,6 +50,11 @@ export function requireResearcher(): Promise<SessionPayload> {
   return requireRole("ADMIN", "RESEARCHER");
 }
 
+/** Roles that may see named students' results. VIEWER is left out: it is for looking at research data. */
+export function canViewStudentPerformance(role: UserRole): boolean {
+  return role === "ADMIN" || role === "RESEARCHER" || role === "TEACHER";
+}
+
 export function isStudent(role: UserRole): boolean {
   return role === "STUDENT";
 }

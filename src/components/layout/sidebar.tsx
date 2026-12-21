@@ -8,8 +8,7 @@ import {
   MessagesSquare,
   BookOpen,
   ClipboardList,
-  Users,
-  Gavel,
+  TrendingUp,
   GraduationCap,
   BarChart3,
   FileText,
@@ -23,20 +22,20 @@ const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/experiments", label: "Experiments", icon: FlaskConical },
   { href: "/learn", label: "Student App", icon: School },
+  { href: "/student-performance", label: "Student Performance", icon: TrendingUp },
   { href: "/tutors", label: "Try a Tutor", icon: MessageCircle },
   { href: "/conversations", label: "Conversation Explorer", icon: MessagesSquare },
   { href: "/learning-content", label: "Learning Modules", icon: BookOpen },
   { href: "/assessment", label: "Assessment Bank", icon: ClipboardList },
-  { href: "/simulated-learners", label: "Simulated Learners", icon: Users },
-  { href: "/judge", label: "LLM Judge", icon: Gavel },
   { href: "/teacher-validation", label: "Teacher Validation", icon: GraduationCap },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/reports", label: "Reports", icon: FileText },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-export function Sidebar() {
+export function Sidebar({ showStudentPerformance }: { showStudentPerformance: boolean }) {
   const pathname = usePathname();
+  const items = NAV_ITEMS.filter((item) => showStudentPerformance || item.href !== "/student-performance");
 
   return (
     <aside className="hidden w-64 shrink-0 border-r bg-card md:flex md:flex-col print:hidden">
@@ -44,7 +43,7 @@ export function Sidebar() {
         <span className="text-sm font-semibold">Tutor Research Platform</span>
       </div>
       <nav className="flex-1 overflow-y-auto p-2">
-        {NAV_ITEMS.map((item) => {
+        {items.map((item) => {
           const active = pathname === item.href || pathname?.startsWith(item.href + "/");
           const Icon = item.icon;
           return (

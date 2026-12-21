@@ -101,6 +101,8 @@ Client message shape (`toClientMessage`): `{ id, role: "user"|"assistant", conte
   completes the quiz.
 
 ### Progress and preferences
+- **`GET /api/student-performance/[id]?tz=<IANA zone>`** — staff view of one student's results (ADMIN, RESEARCHER,
+  TEACHER). `404` if the account isn't a student. Returns activity counts only, never chat content.
 - **`GET /api/student/progress?tz=<IANA zone>`** — `tz` is the browser's time zone (invalid → UTC), so "today" and
   streaks follow the student's own calendar. Returns `{ totals, today: { answered, goal, message }, streakDays,
   dailyActivity (14 days), quizHistory (last 20 completed), byCategory, achievements, lastChat }`. In `byCategory`, a

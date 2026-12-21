@@ -169,8 +169,11 @@ the MOCK provider and is **not** real research data.
   Direct-Answer tutor without giving answers away?* (learning improvement and answer leakage side by side), followed by
   comparisons by tutor, simulated student and model, with charts, Welch's t-test and Cohen's d. Everything there is
   labeled **exploratory**.
-- **Conversation Explorer** — every transcript with its judge score. **LLM Judge** — the scoring rubric and recent
-  evaluations.
+- **Conversation Explorer** — every transcript with its judge score. Its **How scoring works** link opens the LLM
+  judge's rubric and recent evaluations.
+- **Student Performance** — results for the *real* students using the student app: accuracy, quizzes, activity, weakest
+  topics, and a page per student. Admins, researchers and teachers can open it; viewers can't. It shows how many
+  questions a student asked the tutor, never what they wrote.
 - **Student App** in the sidebar opens the student experience, to see what students see.
 
 ### Teacher validation
